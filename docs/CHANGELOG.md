@@ -14,6 +14,14 @@ output, all suites passing).
      heading and fails the Release job (AFTER npm publish) if it finds none. Work in
      progress may sit under `## Unreleased`, but that heading MUST become
      `## vX.Y.Z — YYYY-MM-DD` before the tag is pushed. -->
+## Unreleased
+
+### Changed
+- **`generation::run_sim` is public.** Callers outside the crate can now run
+  Regeneration through `HealingLogic`, as `simulate_boon_generation_ms`
+  does; `run_segments` always uses the queue logic. Additive: no output
+  changes.
+
 ## v1.18.0 — 2026-11-11
 
 ### Added
