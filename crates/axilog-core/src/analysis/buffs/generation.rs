@@ -739,7 +739,7 @@ pub fn run_segments(
 /// InstanceSimulator || BuffID == Regeneration)`) is deliberately NOT
 /// modelled -- it drives `Activate(stackID)`/`_noSort`, which this
 /// project's stack-ID-less pipeline has no input for.
-fn run_sim(
+pub fn run_sim(
     events: Vec<BuffEvent>,
     capacity: u32,
     is_intensity: bool,
