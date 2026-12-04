@@ -14,6 +14,25 @@ output, all suites passing).
      heading and fails the Release job (AFTER npm publish) if it finds none. Work in
      progress may sit under `## Unreleased`, but that heading MUST become
      `## vX.Y.Z — YYYY-MM-DD` before the tag is pushed. -->
+## v1.23.0 — 2026-12-04
+
+### Added
+- **Recorder target (`pov_targets`).** Native output gains an optional
+  top-level `pov_targets` list read from a new `.axlog` `TRGT` section: each
+  interval the recorder held a target, with the target's entity id (or null
+  for an address that is no entity) and its start and end (EVTC ms). A target
+  still held at log end closes at the last event; addresses of one relogged
+  player make one interval.
+- **Agent stats (`stats`).** Native output gains an optional top-level `stats`
+  list read from a new `.axlog` `STAT` section: players' level and 12
+  effective attributes (`core`) and gear attributes (`gear`, `gear_alt`) over
+  the fight, one row per change, with entity ids. Unknown kinds read as
+  `unknown`.
+- `.axlog` container format 1.3 (`docs/AXLOG-FORMAT.md`). Both sections are
+  optional and hold agent addresses only. A missing or unreadable section
+  leaves its block out and the parse succeeds. Output for inputs without them
+  is unchanged.
+
 ## v1.22.0 — 2026-12-04
 
 ### Added
