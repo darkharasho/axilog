@@ -99,8 +99,8 @@ fn squad_block_reports_spans_subgroups_roles_ready_and_checks() {
     );
     assert_eq!(
         m[1]["roles"],
-        json!([{"role": "member", "start_ms": t0, "end_ms": end}]),
-        "a role does not depend on membership, so the gap does not split it"
+        json!([{"role": "member", "start_ms": t0, "end_ms": t0 + 5000}, {"role": "member", "start_ms": t0 + 8000, "end_ms": end}]),
+        "a role is clipped to membership, so the gap splits it"
     );
 
     // Not in range: no entity, still reported. Only ever invited: a role, but never a span.
@@ -209,4 +209,56 @@ fn rejoin_without_a_subgroup_row_has_no_subgroup() {
     let mem = &doc["squad"]["members"][0];
     assert_eq!(mem["spans"], json!([{"start_ms": t0, "end_ms": t0 + 1000}, {"start_ms": t0 + 2000, "end_ms": end}]));
     assert_eq!(mem["subgroups"], json!([{"subgroup": 2, "start_ms": t0, "end_ms": t0 + 1000}]));
+}
+
+#[test]
+fn a_commander_who_leaves_stops_being_commander() {
+    let (sq, t0, end) = facts();
+    let m = |a: &(u64, String, String)| SquadMember { account: a.1.clone(), character: a.2.clone(), guid: None };
+    let r = SquadRoster {
+        members: vec![m(&sq[0]), m(&sq[1])],
+        rows: vec![
+            row(t0, 0, KIND_JOIN, 0),
+            row(t0, 0, KIND_ROLE, 5),
+            row(t0 + 1000, 0, KIND_LEAVE, 0),
+            // Invited, then joined: the invited role may sit outside a span.
+            row(t0, 1, KIND_ROLE, 3),
+            row(t0 + 500, 1, KIND_JOIN, 0),
+            row(t0 + 500, 1, KIND_ROLE, 4),
+        ],
+    };
+    let doc = native(&with_squad(encode_squad(&r).unwrap(), Codec::Zstd));
+    let a = &doc["squad"]["members"][0];
+    assert_eq!(a["spans"], json!([{"start_ms": t0, "end_ms": t0 + 1000}]));
+    assert_eq!(a["roles"], json!([{"role": "commander", "start_ms": t0, "end_ms": t0 + 1000}]));
+    let b = &doc["squad"]["members"][1];
+    assert_eq!(
+        b["roles"],
+        json!([{"role": "invited", "start_ms": t0, "end_ms": t0 + 500}, {"role": "member", "start_ms": t0 + 500, "end_ms": end}])
+    );
+}
+
+#[test]
+fn rows_after_the_last_event_are_clamped_and_empty_intervals_dropped() {
+    let (sq, t0, end) = facts();
+    let m = |a: &(u64, String, String)| SquadMember { account: a.1.clone(), character: a.2.clone(), guid: None };
+    let r = SquadRoster {
+        members: vec![m(&sq[0]), m(&sq[1])],
+        rows: vec![
+            row(t0, 0, KIND_JOIN, 0),
+            row(t0, 0, KIND_ROLE, 4),
+            row(end + 1000, 0, KIND_ROLE, 5), // starts past the end: dropped
+            row(end + 2000, 0, KIND_LEAVE, 0),
+            row(end, 1, KIND_JOIN, 0), // starts exactly at the end: empty, dropped
+            row(end + 500, SQUAD_WIDE, KIND_READY_CHECK, 1),
+            row(end + 900, SQUAD_WIDE, KIND_READY_CHECK, 0),
+        ],
+    };
+    let doc = native(&with_squad(encode_squad(&r).unwrap(), Codec::Zstd));
+    let sqd = &doc["squad"];
+    let a = &sqd["members"][0];
+    assert_eq!(a["spans"], json!([{"start_ms": t0, "end_ms": end}]));
+    assert_eq!(a["roles"], json!([{"role": "member", "start_ms": t0, "end_ms": end}]));
+    assert_eq!(sqd["members"][1]["spans"], json!([]));
+    assert_eq!(sqd["ready_checks"], json!([]));
 }

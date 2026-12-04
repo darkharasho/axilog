@@ -5,11 +5,12 @@
 //! # What is always kept
 //!
 //! [`ALWAYS_KEPT`]: `axilog`, `encounter`, `entities`, `catalogs`,
-//! `coverage`, `warnings` and `squad` (the last only when the input has one). The first four are the identity a block is
-//! read against (entity ids, catalog ids); `coverage` is what tells a
-//! consumer whether an absent block was not computed or empty, so a
-//! projection without it would reintroduce exactly that ambiguity; and
-//! `warnings` is small and is the only place a degraded parse says so.
+//! `coverage`, `warnings` and `squad` (the last only when the input has one). The first four
+//! are the identity a block is read against (entity ids, catalog ids); `coverage` is what
+//! tells a consumer whether an absent block was not computed or empty, so a projection
+//! without it would reintroduce exactly that ambiguity; `warnings` is small and is the only
+//! place a degraded parse says so; and `squad` is a roster read against the entity ids, not
+//! a block a caller selects, so it stays so the ids resolve.
 //! Everything under `blocks` is dropped unless a path selects it; `blocks`
 //! itself is always present, as an empty object if nothing under it was
 //! selected.

@@ -44,7 +44,8 @@ pub struct SquadMemberOut {
     /// Subgroup while in the squad; no row covers a gap between spans, and a rejoin has none
     /// until a new subgroup row arrives.
     pub subgroups: Vec<SubgroupSpanOut>,
-    /// Role over time, independent of `spans` (an invited member has a role and no span).
+    /// Role over time. Clipped to `spans`, except an invited role, which can exist outside
+    /// one (an invited member has a role and no span).
     pub roles: Vec<RoleSpanOut>,
     /// Times the member was marked ready.
     pub ready: Vec<SpanOut>,
@@ -95,11 +96,14 @@ impl<T: Copy + PartialEq> Timeline<T> {
             }
         }
     }
+    /// Close the open interval at `end` and return every interval clamped to `end`. Rows can
+    /// arrive after the last combat event, so an interval may start or end past `end`; both
+    /// ends are clamped and an interval left empty (start >= end) is dropped.
     fn finish(mut self, end: u64) -> Vec<(T, u64, u64)> {
         if let Some((v, s)) = self.open.take() {
-            self.done.push((v, s, end.max(s)));
+            self.done.push((v, s, end));
         }
-        self.done
+        self.done.into_iter().map(|(v, s, e)| (v, s.min(end), e.min(end))).filter(|&(_, s, e)| s < e).collect()
     }
 }
 
@@ -124,7 +128,7 @@ fn build_member(rows: &[&SquadRow], log_end_ms: u64) -> (Vec<SpanOut>, Vec<Subgr
         }
         spans.sync(in_squad.then_some(()), r.time);
         subs.sync(sub.filter(|_| in_squad), r.time);
-        roles.sync(role, r.time);
+        roles.sync(role.filter(|&v| in_squad || matches!(v, 3 | 7)), r.time);
         readies.sync((ready && in_squad).then_some(()), r.time);
     }
     (
@@ -139,10 +143,12 @@ fn build_member(rows: &[&SquadRow], log_end_ms: u64) -> (Vec<SpanOut>, Vec<Subgr
 ///
 /// Membership comes only from `join`/`leave` rows (the writer decides which roles join). A
 /// role value of 0 or a subgroup of 0 ends that timeline. Subgroup, role and ready intervals
-/// exist only while the member is in the squad, so a gap between two stays has none; a leave
-/// clears the subgroup and ready state. Role intervals do not depend on membership (an invited
-/// member has a role and no span): a role runs until the next role row, a role of 0, or the
-/// end of the log. Rows are applied in time order, ties in stored order.
+/// exist only while the member is in the squad, so a gap between two stays has none and a
+/// leave ends them. The one exception is an invited role (protocol values 3 and 7), which
+/// can exist with no span: an invited member has a role and no span. A role runs until the
+/// next role row, a role of 0, a leave (unless invited), or the end of the log. Every
+/// interval is clamped to `log_end_ms` and an empty one is dropped. Rows are applied in
+/// time order, ties in stored order. Members who share an account get the same entity.
 pub fn build_squad(roster: &SquadRoster, entities: &[EntityOut], log_end_ms: u64) -> SquadBlock {
     let mut order: Vec<&SquadRow> = roster.rows.iter().collect();
     order.sort_by_key(|r| r.time);

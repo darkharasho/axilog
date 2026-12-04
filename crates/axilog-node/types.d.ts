@@ -2635,6 +2635,44 @@ export interface Blocks {
   focus?: FocusBlock
 }
 
+/** A time interval in EVTC absolute ms (subtract `encounter.log_start_ms` for encounter-relative). */
+export interface SpanOut {
+  start_ms: number
+  end_ms: number
+}
+
+export interface SubgroupSpanOut {
+  subgroup: number
+  start_ms: number
+  end_ms: number
+}
+
+export interface RoleSpanOut {
+  /** `applied`, `lieutenant`, `invited`, `member`, `commander` or `unknown`. */
+  role: string
+  start_ms: number
+  end_ms: number
+}
+
+export interface SquadMemberOut {
+  account: string
+  character: string
+  /** The `squad`-role entity with this account, or `null` for a member never in range. */
+  entity: number | null
+  /** Times in the squad; one span per stay. */
+  spans: SpanOut[]
+  subgroups: SubgroupSpanOut[]
+  /** Clipped to `spans`, except an invited role, which may exist outside one. */
+  roles: RoleSpanOut[]
+  ready: SpanOut[]
+}
+
+/** The squad roster over the fight, from an `.axlog`'s `SQAD` section. */
+export interface SquadBlock {
+  members: SquadMemberOut[]
+  ready_checks: SpanOut[]
+}
+
 /**
  * axilog's native output format 1.0 container (`axilog_schema::v1::
  * ReportV1`), as returned by `parseFile`/`parseBuffer` (Task 12).
@@ -2648,6 +2686,8 @@ export interface ReportV1 {
   coverage: Coverage
   /** Structured, user-facing analysis warnings. Omitted entirely (not `[]`) when there are none. */
   warnings?: WarningOut[]
+  /** The squad roster. Present only when the input is an `.axlog` with a readable `SQAD` section. */
+  squad?: SquadBlock
 }
 
 /**
@@ -2657,7 +2697,7 @@ export interface ReportV1 {
  *
  * `native` is what `parseFile` returns. With `opts.blocks` it is a
  * projection: the envelope (`axilog`, `encounter`, `entities`, `catalogs`,
- * `coverage`, `warnings`) is whole, and `blocks` carries only the selected
+ * `coverage`, `warnings`, `squad`) is whole, and `blocks` carries only the selected
  * paths -- the type does not narrow, so a projected `blocks.cc` may lack
  * fields `CcBlock` declares. `ei` is what `parseFileEi` returns.
  */

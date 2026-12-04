@@ -1264,9 +1264,13 @@ succeeds). Output for inputs without it is unchanged.
   to, plus `log_start_ms`).
 - `spans`: one per stay in the squad; a member who leaves and rejoins has two. `subgroups`
   and `ready` only cover time inside a span, so there is no row for the gap, and a rejoin has
-  no subgroup until a new subgroup row arrives. `roles` do not depend on `spans`: a role runs
-  until the next role change (or the end of the log), so a member who was only ever invited has
-  a role and no span.
+  no subgroup until a new subgroup row arrives. `roles` are clipped to `spans` like the rest, so
+  a leave ends the member's role (a commander who leaves stops being commander), with one
+  exception: an invited role (protocol values 3 and 7) can exist outside a span, so a member
+  who was only ever invited has a role and no span. A role otherwise runs until the next role
+  change, a leave, or the end of the log.
+- Every interval is clamped to the log's last event time, and an interval that would be empty
+  is dropped.
 - `roles[].role`: `applied`, `lieutenant`, `invited`, `member`, `commander`, or `unknown`.
 - `entity`: the id of the `squad`-role entity whose `account` matches the member's (leading
   `:` ignored, ASCII case ignored), or `null` for a member who was never in range. A member
