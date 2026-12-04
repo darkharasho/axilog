@@ -1387,12 +1387,17 @@ timings only; the log itself stays gitignored.
 Target, from the `.axlog` design spec: `decode_raw` on an `.axlog` takes at
 most 50% of `decode_raw` on the `.zevtc` of the same log.
 
-**Result on the committed fixture: met, at 0.39-0.40×.** The real-log check
-(583,194 events, 74.977 ms `.zevtc` baseline in the MPERF table above) **is
-still pending**: `AXILOG_BENCH_LOG` was not set on the machine that took
-these numbers. Run
-`AXILOG_BENCH_LOG=<real log> cargo bench -p axilog-cli --bench pipeline -- real_log/decode_raw`
-to close it.
+**Result: met.** On the committed fixture the ratio is 0.39-0.40×. On a
+real 22,086,491-byte WvW `.zevtc` (taken 2026-12-03 with a game running, so
+compare the ratio rather than the milliseconds):
+
+| arm | time | |
+|---|---|---|
+| `real_log/decode_raw` (`.zevtc`) | 242.68 ms | 1.00× |
+| `real_log/decode_raw (.axlog)` | 53.69 ms | **0.22×** |
+| `real_log/write_axlog` | 332.11 ms | (once per fight, in the writer) |
+
+The `.axlog` of that log is 16,844,237 bytes, 76% of the `.zevtc`.
 
 The bench now builds the `.axlog` once from the same bytes (outside the timed
 loop) and adds a `decode_raw (.axlog)` arm next to `decode_raw`, so both
