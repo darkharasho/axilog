@@ -10,3 +10,4 @@ pub use error::FormatError;
 pub mod evtc;
 pub mod columns;
 pub mod tables;
+pub mod meta;
