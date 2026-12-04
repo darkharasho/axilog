@@ -13,6 +13,7 @@ pub mod tables;
 pub mod meta;
 pub mod file;
 pub mod results;
+pub mod squad;
 
 pub use file::{
     add_section, check_axlog, from_evtc_bytes, read_axlog, read_axlog_tables, read_meta, read_meta_from, to_evtc_bytes, write_axlog,
@@ -21,3 +22,7 @@ pub use file::{
 pub use meta::Meta;
 pub use tables::EventColumns;
 pub use results::{decode_results, encode_results, StoredResults, RSLT_ID};
+pub use squad::{
+    decode_squad, encode_squad, SquadMember, SquadRoster, SquadRow, KIND_JOIN, KIND_LEAVE, KIND_READY, KIND_READY_CHECK,
+    KIND_ROLE, KIND_SUBGROUP, SQAD_ID, SQUAD_WIDE,
+};

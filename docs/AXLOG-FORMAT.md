@@ -81,6 +81,7 @@ Codec 1 sections and zstd columns (tag 14, below) hold zstd data (RFC 8878):
 | `SKIL` | yes | column table | Skill table. |
 | `EVNT` | yes | column table | Event table. |
 | `RSLT` | no | column table, 1 row | Parse results stored by the writer. |
+| `SQAD` | no | column table | Squad roster and its changes over the fight. |
 
 - A file MUST contain `HEAD`, `AGNT`, `SKIL` and `EVNT`. Readers MUST refuse a file missing
   one, naming it [`Corrupt`].
@@ -127,6 +128,40 @@ again. A one-row column table, normally stored with codec 1. Columns:
 - `results_version` and the JSON shapes are axilog's (`axilog_api::results::RESULTS_VERSION`),
   so other readers may ignore the section.
 - Readers that do not use `RSLT` skip it like any unknown section.
+
+### `SQAD`
+
+The squad roster over the fight: who was a squad member and how their subgroup, role and
+ready state changed. One row per change. Normally stored with codec 1. Columns:
+
+| Column | Type | Meaning |
+|---|---|---|
+| `time` | u64 | Change time, EVTC time base (the same milliseconds as `EVNT` rows). |
+| `member` | u16 | Index into `members`, or `0xFFFF` for a squad-wide row. |
+| `kind` | u8 | What changed, from the table below. |
+| `value` | u8 | The new value, per kind. |
+| `members` | blob, UTF-8 JSON | Array of `{"account": string, "character": string, "guid": string or null}` in index order. `guid` is 32 lowercase hex characters, or null when unknown. |
+
+| `kind` | Name | `value` |
+|---|---|---|
+| 1 | join | 0 |
+| 2 | leave | 0 |
+| 3 | subgroup | subgroup, 1-15 |
+| 4 | role | protocol role byte, stored raw |
+| 5 | ready | 0 or 1 |
+| 6 | ready_check | 1 start, 0 end; `member` is `0xFFFF` |
+
+- All five columns are required; a missing one, a wrong tag, or `members` that is not the JSON
+  above (including a `guid` that is not 32 lowercase hex characters or null) makes the section
+  corrupt [`Corrupt`].
+- Every `member` MUST be less than the number of entries in `members`, or `0xFFFF`; readers
+  MUST refuse the section otherwise [`Corrupt`].
+- Readers MUST keep and ignore rows whose `kind` they do not know, and ignore unknown columns.
+- Only squad members appear: `members` holds no name, account or guid of anyone outside the
+  squad.
+- Zero rows with a non-empty `members` is valid.
+- Readers that use `SQAD` MUST treat any error in it as an absent roster, never as an error for
+  the file. Readers that do not use it skip it like any unknown section.
 
 ### `META`
 
@@ -285,6 +320,7 @@ Rendering the four tables back as EVTC (header, agent count and agents, skill co
 ## Versioning
 
 - 1.1 added `RSLT`.
+- `SQAD` was added as an optional section; readers that predate it skip it.
 - Adding a section, a column, a column type tag, a `META` key, or a codec for sections that
   readers can skip is a minor version bump. A reader with a lower minor version still reads the
   file, skipping what it does not know.
