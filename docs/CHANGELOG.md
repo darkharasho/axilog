@@ -14,6 +14,22 @@ output, all suites passing).
      heading and fails the Release job (AFTER npm publish) if it finds none. Work in
      progress may sit under `## Unreleased`, but that heading MUST become
      `## vX.Y.Z — YYYY-MM-DD` before the tag is pushed. -->
+## v1.21.0 — 2026-12-04
+
+### Added
+- **Squad roster (`SQAD` section, `.axlog` format 1.2).** An `.axlog` can
+  carry the squad as the recorder saw it: who joined and left and when,
+  subgroups, roles (commander, lieutenant, member, invited, applied) and
+  ready checks. Native output gains an optional `squad` block with each
+  member's account, character, matching entity, membership spans, subgroup,
+  role and ready intervals, plus squad-wide ready checks. Intervals are
+  clamped to the log end; roles other than invited end when the member
+  leaves. Files without `SQAD` (and every `.zevtc`) produce byte-identical
+  output, and a corrupt `SQAD` is ignored rather than failing the parse.
+  Writers must add `SQAD` before `RSLT` so stored results include it.
+- `axlog_format::squad` codec, and `squad` typings in the Node
+  (`types.d.ts`) and Python (`axilog.pyi`) SDKs.
+
 ## v1.20.0 — 2026-12-04
 
 ### Added
