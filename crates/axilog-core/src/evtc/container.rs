@@ -89,6 +89,27 @@ pub fn read_squad(bytes: &[u8]) -> Option<axlog_format::SquadRoster> {
     axlog_format::decode_squad(&data).ok()
 }
 
+/// The data of section `id` of an `.axlog` input, or `None` for any other input, an `.axlog`
+/// without it, or one whose section is damaged.
+fn read_optional_section(bytes: &[u8], id: axlog_format::SectionId) -> Option<std::borrow::Cow<'_, [u8]>> {
+    if !axlog_format::is_axlog(bytes) {
+        return None;
+    }
+    axlog_format::read_container(bytes).ok()?.section_ref(id).ok()?
+}
+
+/// The `TRGT` rows of an `.axlog` input. `None` for any other input, an `.axlog` without the
+/// section, or one whose section is damaged or does not decode, like [`read_squad`].
+pub fn read_targets(bytes: &[u8]) -> Option<Vec<axlog_format::TargetRow>> {
+    axlog_format::decode_targets(&read_optional_section(bytes, axlog_format::TRGT_ID)?).ok()
+}
+
+/// The `STAT` rows of an `.axlog` input. `None` for any other input, an `.axlog` without the
+/// section, or one whose section is damaged or does not decode, like [`read_squad`].
+pub fn read_stats(bytes: &[u8]) -> Option<Vec<axlog_format::StatRow>> {
+    axlog_format::decode_stats(&read_optional_section(bytes, axlog_format::STAT_ID)?).ok()
+}
+
 pub fn decode_raw(bytes: &[u8]) -> Result<RawLog, EvtcError> {
     decode_raw_with_meta(bytes).map(|(raw, _)| raw)
 }

@@ -3007,6 +3007,8 @@ mod tests {
             blocks: axilog_schema::v1::Blocks::default(),
             squad: None,
             revives: None,
+            pov_targets: None,
+            stats: None,
             coverage: axilog_schema::v1::envelope::Coverage::new(),
             warnings: vec![],
         }

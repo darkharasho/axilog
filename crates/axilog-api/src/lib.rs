@@ -261,6 +261,7 @@ pub fn analyze_bytes(
     report.axilog.input_format = input_format;
     report.attach_squad(bytes, raw.events.last().map(|e| e.time).unwrap_or(0));
     report.attach_revives(&raw, &enc);
+    report.attach_targets_and_stats(bytes, &enc, raw.events.last().map(|e| e.time).unwrap_or(0));
     Ok(Analysis { report, ei_replay })
 }
 

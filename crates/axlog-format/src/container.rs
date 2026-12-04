@@ -14,7 +14,7 @@ use std::borrow::Cow;
 use std::io::{Read, Seek, SeekFrom};
 
 pub const MAGIC: [u8; 8] = *b"AXLOG\0\r\n";
-pub const VERSION: (u16, u16) = (1, 2);
+pub const VERSION: (u16, u16) = (1, 3);
 
 pub type SectionId = [u8; 4];
 
@@ -410,7 +410,7 @@ mod tests {
         let big: Vec<u8> = (0..5000u32).flat_map(|i| (i % 7).to_le_bytes()).collect();
         let f = sample();
         let c = read_container(&f).unwrap();
-        assert_eq!(c.version, (1, 2));
+        assert_eq!(c.version, (1, 3));
         assert_eq!(c.section(*b"META").unwrap().unwrap(), b"hello meta");
         assert_eq!(c.section(*b"EVNT").unwrap().unwrap(), big);
         assert_eq!(c.section(*b"NOPE").unwrap(), None);

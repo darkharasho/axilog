@@ -2689,6 +2689,33 @@ export interface ReviveOut {
 }
 
 /**
+ * One interval the recorder held a target, from an `.axlog`'s `TRGT`
+ * section. Times are EVTC absolute ms, like `entities[].commander.segments`.
+ */
+export interface PovTargetOut {
+  /** Entity id (index into `entities[]`), or `null` when the target's address is no entity. */
+  entity: number | null
+  start_ms: number
+  end_ms: number
+}
+
+/**
+ * One attributes row, from an `.axlog`'s `STAT` section. `time_ms` is EVTC
+ * absolute ms; the first row per entity and kind is its value at fight start.
+ */
+export interface StatOut {
+  /** Entity id (index into `entities[]`), or `null` when the row's address is no entity. */
+  entity: number | null
+  /** `core`, `gear`, `gear_alt` or `unknown`. */
+  kind: string
+  time_ms: number
+  /** Character level for `core`; 0 for the gear kinds. */
+  level: number
+  /** 12 raw values in the game's order (index 1 power ... 7 condition damage, 9 expertise). */
+  attributes: number[]
+}
+
+/**
  * axilog's native output format 1.0 container (`axilog_schema::v1::
  * ReportV1`), as returned by `parseFile`/`parseBuffer` (Task 12).
  */
@@ -2705,6 +2732,10 @@ export interface ReportV1 {
   squad?: SquadBlock
   /** Every hand resurrect channel. Omitted when the log has none. */
   revives?: ReviveOut[]
+  /** The recorder's target over the fight. Present only when the input is an `.axlog` with a readable `TRGT` section. */
+  pov_targets?: PovTargetOut[]
+  /** Players' attributes over the fight. Present only when the input is an `.axlog` with a readable `STAT` section. */
+  stats?: StatOut[]
 }
 
 /**
@@ -2714,7 +2745,7 @@ export interface ReportV1 {
  *
  * `native` is what `parseFile` returns. With `opts.blocks` it is a
  * projection: the envelope (`axilog`, `encounter`, `entities`, `catalogs`,
- * `coverage`, `warnings`, `squad`, `revives`) is whole, and `blocks` carries only the selected
+ * `coverage`, `warnings`, `squad`, `revives`, `pov_targets`, `stats`) is whole, and `blocks` carries only the selected
  * paths -- the type does not narrow, so a projected `blocks.cc` may lack
  * fields `CcBlock` declares. `ei` is what `parseFileEi` returns.
  */

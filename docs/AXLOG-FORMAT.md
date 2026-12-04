@@ -1,6 +1,6 @@
-# `.axlog` format reference (v1.2)
+# `.axlog` format reference (v1.3)
 
-This is the contract for `.axlog` 1.2. A writer or reader built from this document alone must
+This is the contract for `.axlog` 1.3. A writer or reader built from this document alone must
 interoperate with `axlog-format`: files it writes must read here, and files written here must
 read there. Design rationale is in `docs/superpowers/specs/2026-12-03-axlog-format-design.md`.
 
@@ -82,6 +82,8 @@ Codec 1 sections and zstd columns (tag 14, below) hold zstd data (RFC 8878):
 | `EVNT` | yes | column table | Event table. |
 | `RSLT` | no | column table, 1 row | Parse results stored by the writer. |
 | `SQAD` | no | column table | Squad roster and its changes over the fight. |
+| `TRGT` | no | column table | The recorder's target over the fight. |
+| `STAT` | no | column table | Players' attributes over the fight. |
 
 - A file MUST contain `HEAD`, `AGNT`, `SKIL` and `EVNT`. Readers MUST refuse a file missing
   one, naming it [`Corrupt`].
@@ -97,9 +99,9 @@ Codec 1 sections and zstd columns (tag 14, below) hold zstd data (RFC 8878):
 
 Parse results the writer stored, so a reader can serve them instead of analysing the fight
 again. A one-row column table, normally stored with codec 1. `RSLT` is a render of the file
-as it stands when it is computed, so a writer MUST add `SQAD` (and any other section that
-changes the render) before computing and adding `RSLT`; stored results computed earlier are
-served without the `squad` block. Columns:
+as it stands when it is computed, so a writer MUST add `SQAD`, `TRGT` and `STAT` (and any
+other section that changes the render) before computing and adding `RSLT`; stored results
+computed earlier are served without the blocks those sections add. Columns:
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -167,6 +169,56 @@ stands. Columns:
 - Zero rows with a non-empty `members` is valid.
 - Readers that use `SQAD` MUST treat any error in it as an absent roster, never as an error for
   the file. Readers that do not use it skip it like any unknown section.
+
+### `TRGT`
+
+The recorder's target over the fight. One row per change, in time order. Normally stored with
+codec 1. Columns:
+
+| Column | Type | Meaning |
+|---|---|---|
+| `time` | u64 | Change time, EVTC time base (the same milliseconds as `EVNT` rows). |
+| `agent` | u64 | The target's agent address (the `addr` of its `AGNT` row), or 0 when the target was cleared. |
+
+- Both columns are required; a missing one or a wrong tag makes the section corrupt
+  [`Corrupt`]. Readers MUST ignore unknown columns.
+- The first row is the target at fight start (its `time` is the fight's start) when the
+  recorder had one.
+- A non-zero `agent` MUST be the address of a row in `AGNT`. Writers drop target changes to an
+  agent that is not in `AGNT`; a clear is still written as 0.
+- Zero rows is valid.
+- Readers that use `TRGT` MUST treat any error in it as an absent section, never as an error
+  for the file. Readers that do not use it skip it like any unknown section.
+
+### `STAT`
+
+Players' attributes over the fight. One row per change per agent and kind. Normally stored with
+codec 1. Columns:
+
+| Column | Type | Meaning |
+|---|---|---|
+| `time` | u64 | Change time, EVTC time base (the same milliseconds as `EVNT` rows). |
+| `agent` | u64 | The agent's address (the `addr` of its `AGNT` row). |
+| `kind` | u8 | Which attributes the row holds, from the table below. |
+| `level` | u16 | Character level for `core`; 0 for the gear kinds. |
+| `a0` ... `a11` | i16 each | The 12 attributes in the game's order (index 1 power ... 7 condition damage, 9 expertise), stored raw. |
+
+| `kind` | Name | Attributes |
+|---|---|---|
+| 1 | core | The effective attributes the game holds for the character. |
+| 2 | gear | Attributes from gear, first equipment set. |
+| 3 | gear_alt | Attributes from gear, alternate equipment set. |
+
+- All sixteen columns are required; a missing one or a wrong tag makes the section corrupt
+  [`Corrupt`].
+- The first row per agent and kind is its value at fight start (its `time` is the fight's
+  start); later rows are changes.
+- Every `agent` MUST be the address of a row in `AGNT`. Writers drop rows for agents that are
+  not in it. The section holds addresses only, never names, accounts or guids.
+- Readers MUST keep and ignore rows whose `kind` they do not know, and ignore unknown columns.
+- Zero rows is valid.
+- Readers that use `STAT` MUST treat any error in it as an absent section, never as an error
+  for the file. Readers that do not use it skip it like any unknown section.
 
 ### `META`
 
@@ -326,6 +378,7 @@ Rendering the four tables back as EVTC (header, agent count and agents, skill co
 
 - 1.1 added `RSLT`.
 - 1.2 added `SQAD`; readers that predate it skip it.
+- 1.3 added `TRGT` and `STAT`; readers that predate them skip them.
 - Adding a section, a column, a column type tag, a `META` key, or a codec for sections that
   readers can skip is a minor version bump. A reader with a lower minor version still reads the
   file, skipping what it does not know.
@@ -349,12 +402,12 @@ Not part of the format; recorded so files from this crate are predictable.
   `write_axlog` writes them back unchanged with that codec. Sections stored with a codec this
   crate does not know are dropped. Unknown columns inside `HEAD`, `AGNT`, `SKIL` and `EVNT`,
   unknown `META` keys and the header's minor version and flags are not kept: a
-  `read_axlog` -> `write_axlog` round trip drops them and writes version 1.2. Only unknown
+  `read_axlog` -> `write_axlog` round trip drops them and writes version 1.3. Only unknown
   sections are carried through.
 - `add_section(axlog, section)` appends one section to an existing file. It copies every
   existing section's stored bytes, codec and checksum unchanged (nothing is recompressed, and
   damage in an existing section stays detectable), compresses the new section per its codec,
-  and writes version 1.2. It returns an error for a reserved or duplicate id, or when the result
+  and writes version 1.3. It returns an error for a reserved or duplicate id, or when the result
   would be refused by the size rules above. `AxlogFile::extra` and `write_axlog` carry
   `RSLT` like any unknown section, so a caller that changes the events must remove it.
 - `read_axlog` and `read_axlog_tables` also read `EVNT` stored as plain columns in a codec-1
