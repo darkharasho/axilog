@@ -288,8 +288,10 @@
 //! - orientations: **50999/50999 (100.00%)** bit-exact, worst residual
 //!   `7.6e-6 deg` (same `f32` widening artefact). The achievable floor is
 //!   set by GW2EI's own 3-decimal rounding; the committed gate is the
-//!   looser "99% within 1 deg" because `atan2` is not bit-reproducible
-//!   across platform libms.
+//!   looser "99% within 1 deg" because GW2EI's `Math.Atan2` (the .NET
+//!   runtime's platform libm) is not bit-reproducible against ours; our
+//!   side uses the pure-Rust `libm` crate, so axilog's own output is
+//!   identical on every platform.
 //!
 //! Both eras additionally get a structural sweep (monotone grid at the
 //! declared rate, sample counts on the grid, no NaN/infinite coordinates,
@@ -751,7 +753,9 @@ fn round_ties_even(v: f64) -> f64 {
 /// reproduced: skipping it shifts the last exported decimal on a
 /// meaningful fraction of samples.
 fn facing_to_degrees(x: f32, y: f32) -> f64 {
-    let rad = f64::from(y).atan2(f64::from(x)) as f32;
+    // libm, not the platform's C math library, so stored results are
+    // identical on every platform.
+    let rad = libm::atan2(f64::from(y), f64::from(x)) as f32;
     let deg = f64::from(rad) * 180.0 / std::f64::consts::PI;
     f64::from(-round_ei(deg))
 }

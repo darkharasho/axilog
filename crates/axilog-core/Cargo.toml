@@ -9,6 +9,8 @@ license.workspace = true
 axlog-format = { path = "../axlog-format" }
 thiserror.workspace = true
 flate2.workspace = true
+# Pure-Rust math so stored parse results are identical on every platform.
+libm = "0.2.16"
 
 [dev-dependencies]
 serde_json.workspace = true
