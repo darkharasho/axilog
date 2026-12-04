@@ -2674,6 +2674,21 @@ export interface SquadBlock {
 }
 
 /**
+ * One hand resurrect channel (skill 1066). `reviver` and `target` are
+ * entity ids (indices into `entities[]`). Times are EVTC absolute ms, like
+ * `entities[].commander.segments`.
+ */
+export interface ReviveOut {
+  reviver: number
+  /** `null` when the cast's target is no entity (always on logs before arcdps put the target on cast-start rows). */
+  target: number | null
+  start_ms: number
+  end_ms: number
+  /** `completed`, `target_died`, `interrupted`, `cancelled` or `open`. */
+  outcome: string
+}
+
+/**
  * axilog's native output format 1.0 container (`axilog_schema::v1::
  * ReportV1`), as returned by `parseFile`/`parseBuffer` (Task 12).
  */
@@ -2688,6 +2703,8 @@ export interface ReportV1 {
   warnings?: WarningOut[]
   /** The squad roster. Present only when the input is an `.axlog` with a readable `SQAD` section. */
   squad?: SquadBlock
+  /** Every hand resurrect channel. Omitted when the log has none. */
+  revives?: ReviveOut[]
 }
 
 /**
@@ -2697,7 +2714,7 @@ export interface ReportV1 {
  *
  * `native` is what `parseFile` returns. With `opts.blocks` it is a
  * projection: the envelope (`axilog`, `encounter`, `entities`, `catalogs`,
- * `coverage`, `warnings`, `squad`) is whole, and `blocks` carries only the selected
+ * `coverage`, `warnings`, `squad`, `revives`) is whole, and `blocks` carries only the selected
  * paths -- the type does not narrow, so a projected `blocks.cc` may lack
  * fields `CcBlock` declares. `ei` is what `parseFileEi` returns.
  */

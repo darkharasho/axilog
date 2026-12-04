@@ -92,7 +92,7 @@ fn build_with_encounter() -> (serde_json::Value, axilog_core::model::Encounter) 
         true,
         Some(&damage_mods),
     );
-    let v1 = axilog_schema::v1::build_report_v1(
+    let mut v1 = axilog_schema::v1::build_report_v1(
         &enc,
         &metrics,
         &legacy,
@@ -118,6 +118,9 @@ fn build_with_encounter() -> (serde_json::Value, axilog_core::model::Encounter) 
             focus: Some(&focus),
         },
     );
+    // Every entry point attaches `revives`; the fixture has resurrect
+    // channels, so the golden covers the list's keys.
+    v1.attach_revives(&raw, &enc);
     (serde_json::to_value(&v1).expect("serializable"), enc)
 }
 
@@ -127,14 +130,16 @@ fn the_document_has_exactly_the_six_top_level_keys() {
     let obj = v.as_object().expect("object");
     let mut keys: Vec<&str> = obj.keys().map(|s| s.as_str()).collect();
     keys.sort_unstable();
-    // `warnings` is omitted when empty, so it is optional here.
+    // `warnings` is omitted when empty and `revives` when the log has no
+    // resurrect channel, so both are optional here. (`squad` is `.axlog`-only
+    // and never appears on this `.zevtc` fixture.)
     let expected_always = ["axilog", "blocks", "catalogs", "coverage", "encounter", "entities"];
     for k in expected_always {
         assert!(keys.contains(&k), "missing top-level key {k}");
     }
     for k in &keys {
         assert!(
-            expected_always.contains(k) || *k == "warnings",
+            expected_always.contains(k) || *k == "warnings" || *k == "revives",
             "unexpected top-level key {k} -- the 1.0 container is closed"
         );
     }

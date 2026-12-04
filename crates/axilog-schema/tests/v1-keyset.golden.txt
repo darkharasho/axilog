@@ -541,3 +541,9 @@ entities[].profession
 entities[].role
 entities[].subgroup
 entities[].team
+revives
+revives[].end_ms
+revives[].outcome
+revives[].reviver
+revives[].start_ms
+revives[].target

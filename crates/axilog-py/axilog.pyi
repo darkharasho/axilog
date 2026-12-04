@@ -2409,6 +2409,16 @@ class SquadBlock(TypedDict):
     members: List[SquadMemberOut]
     ready_checks: List[SpanOut]
 
+class ReviveOut(TypedDict):
+    """One hand resurrect channel (skill 1066). `reviver`/`target` are
+    entity ids (indices into `entities`); times are EVTC absolute ms."""
+
+    reviver: int
+    target: Optional[int]  # None when the cast's target is no entity
+    start_ms: int
+    end_ms: int
+    outcome: str  # completed, target_died, interrupted, cancelled or open
+
 class _ReportV1Required(TypedDict):
     axilog: AxilogMeta
     encounter: EncounterOutV1
@@ -2422,10 +2432,12 @@ class ReportV1(_ReportV1Required, total=False):
     (`axilog_schema::v1::ReportV1`), as returned by `parse_file`/
     `parse_bytes` (Task 12). `warnings` is omitted (not `[]`) when there
     are none. `squad` is present only for an `.axlog` input with a readable
-    `SQAD` section."""
+    `SQAD` section. `revives` is omitted when the log has no resurrect
+    channel."""
 
     warnings: List[WarningOut]
     squad: SquadBlock
+    revives: List[ReviveOut]
 
 # --- module functions -----------------------------------------------------
 

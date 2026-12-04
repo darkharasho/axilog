@@ -31,7 +31,7 @@ unchanged.
   - recorder identity and versions;
   - real agent stats;
   - boon source skill;
-  - revives;
+  - revives beyond hand revives (hand revives are already in `EVNT`; see `REVV`);
   - real team ids.
 - Decode is clearly faster than `.zevtc`. Target: at most half of today's `decode_raw` time
   on the benchmark's real log.
@@ -151,7 +151,7 @@ sections   ...
 | `EVNT` | Event columns, the exact content of `.zevtc` events | `.zevtc` event rows |
 | `SQAD` | Roster timeline: join, leave, subgroup, role, commander, ready check | squad guesses in axilog/axibridge |
 | `BUFS` | Boon source skill per buff application | (new) |
-| `REVV` | Revive events: reviver, target, start, end, outcome | `reviveDerivation.ts` heuristics |
+| `REVV` | Not written. Hand revives (reviver, target, start, end, end site) are already in `EVNT` and reported as the native `revives` list. Reserved for causes `EVNT` lacks (banner, Illusion of Life, rally), which need DLL reverse-engineering not yet done | `reviveDerivation.ts` heuristics, via native `revives` |
 | `TRGT` | Recorder's target changes (protocol `Event::Target`) | (new; dropped today) |
 | `VIEW` | axidps live-meter view (today's `LogView`) | `.axilog` summary file |
 
@@ -197,13 +197,21 @@ Field details:
     grouping is the builder's call, tuned by benchmark.
   - **Extension rows** (healing `0x9c9b3c99`, AXID) are stored as ordinary events, so
     `RawLog` is identical.
-- **`SQAD`, `BUFS`, `REVV`, `TRGT`**: compact typed tables keyed by time and agent index.
+- **`SQAD`, `BUFS`, `TRGT`** (and `REVV`, if it is ever written): compact typed tables keyed
+  by time and agent index.
   Weapon swap, jump, teleport and transform are already `.zevtc` statechange rows
   (`casts.rs:470-535`), so they live in `EVNT` only. No second copy anywhere: every fact
   has exactly one home.
   - `BUFS` refers to `EVNT` rows by row index.
-  - `REVV` and boon source skill need new capture in axidps. darkharasho confirmed axidps
-    will capture boon source skill, revives, real team ids and agent stats.
+  - Boon source skill needs new capture in axidps. darkharasho confirmed axidps will capture
+    boon source skill, real team ids and agent stats.
+  - `REVV` is not written. A hand revive's reviver, target, start, end and end site are
+    already in `EVNT`: the 1066 cast start has `dst` = the downed ally, and the cast end
+    carries the duration and arcdps's end site (`result`). A `REVV` table would store those
+    facts twice. axilog pairs them into the native `revives` list for `.zevtc` and `.axlog`
+    alike. What only a new capture could add is why someone stood up without a hand revive
+    (banner, Illusion of Life, rally), and that needs DLL reverse-engineering that is not
+    done. `REVV` stays reserved for it.
   - If a capture isn't ready when the writer ships, its section is simply absent.
 - **`VIEW`**: today's `LogView`, gzip JSON, moved as-is (zstd JSON is fine too). Not
   redesigned here.
@@ -241,8 +249,8 @@ Field details:
   value, are identical between the two inputs. Each new consumer lands as its own change
   with tests.
   - The first ones: fight name and start/end reasons into encounter metadata; real subgroup
-    timeline and roles into squad output; boon source skill into boon generation by skill;
-    revives into support output.
+    timeline and roles into squad output; boon source skill into boon generation by skill.
+    Hand revives need no section: they are read from `EVNT` into the native `revives` list.
 - **Native report:** new data appears as additive 1.x fields or blocks, with the golden
   key-set updated, per `NATIVE-FORMAT.md`. An `.axlog` report records its input as
   `axilog.input_format: "axlog"` (omitted for `.zevtc`, so `.zevtc` output is unchanged). ei-json is unchanged.
@@ -306,8 +314,9 @@ Field details:
 2. axidps writes `.axlog` with `META` / `AGNT` / `SKIL` / `EVNT` / `VIEW`, retires
    `.axilog`, and adds the AXID revision 3 fight-id row.
 3. axibridge prefers `.axlog`.
-4. Fact sections and their axilog consumers, one at a time (`SQAD`, then `REVV`, `BUFS`,
-   `TRGT`), each paired with its axidps capture change and axibridge simplification.
+4. Fact sections and their axilog consumers, one at a time (`SQAD`, then `BUFS`, `TRGT`),
+   each paired with its axidps capture change and axibridge simplification. Hand revives
+   came from `EVNT` instead (native `revives`); `REVV` waits on the capture described above.
 
 ## Decisions and calls made while writing
 
@@ -330,5 +339,5 @@ Field details:
 - `META` encoding (JSON or fixed binary).
 - Signatures for returning facts from decode.
 - Whether the converter lives in the CLI or the format crate.
-- The exact field lists of `SQAD` / `REVV` / `TRGT`, from what axidps's protocol events
+- The exact field lists of `SQAD` / `TRGT` (and `REVV`, if written), from what axidps's protocol events
   carry.

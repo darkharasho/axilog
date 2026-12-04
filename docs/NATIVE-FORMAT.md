@@ -29,7 +29,8 @@ cargo run --release -p axilog-cli -- parse fixtures/wvw-small.anon.zevtc \
 ```
 
 `warnings` is a seventh key, present only when non-empty (omitted here — the
-fixture has none). The other six are always present, even when a block
+fixture has none). `squad` (`.axlog` only) and `revives` are optional top-level keys too, each
+described in its own section below. The other six are always present, even when a block
 inside `blocks` is empty or absent.
 
 | Key | What it is |
@@ -1278,6 +1279,44 @@ succeeds). Output for inputs without it is unchanged.
   is named only if the recorder named them.
 - `ready_checks`: squad-wide; start to end of each ready check.
 - `squad` is always kept by `blocks` projection, like `coverage`.
+
+## `revives` — hand resurrect channels
+
+A top-level list of every hand resurrect channel (skill `1066`, "Resurrect"), each paired with
+its target and outcome. It is built from the cast rows and life-state rows already in the
+event stream, so a `.zevtc` and its `.axlog` give the same list. It is **omitted**, not empty,
+when the log has no resurrect channel.
+
+```json
+"revives": [
+  { "reviver": 3, "target": 7, "start_ms": 0, "end_ms": 0, "outcome": "completed" }
+]
+```
+
+- `reviver`, `target`: entity ids, the same numbering as `entities[].id` (which is also the
+  index into `entities[]`). `target` is `null` when the cast-start row's `dst` is no entity.
+  A channel whose reviver is no entity is left out.
+- **Time base:** EVTC absolute ms, the same as `entities[].commander.segments`; subtract
+  `encounter.log_start_ms` for encounter-relative values.
+- **Pairing:** a cast start of `1066` opens a channel for its caster; the caster's next cast
+  end of `1066` closes it (arcdps keeps one open cast per agent). A second `1066` start while
+  a channel is open closes the first at the new start. A channel with no end row ends at the
+  log's last event time.
+- `outcome`, first match wins:
+  1. `open`: no end row.
+  2. `completed`: the target stood up (`CBTS_CHANGEUP`) within `[start_ms, end_ms + 250]`.
+  3. `target_died`: the target died (`CBTS_CHANGEDEAD`) in that window.
+  4. `interrupted`: the end row's site (`result` on `CBTS_ANIMATIONSTOP`, arcdps
+     `n_animationstop`) is 8 (interrupt), 9 (reviver died) or 10 (reviver downed).
+  5. `cancelled`: anything else.
+- Several revivers on one target each get their own channel, and each is `completed` when
+  the target stands up while they channel.
+- **Older logs:** before arcdps moved casts to `CBTS_ANIMATIONSTART`/`STOP` (builds before
+  2026-05), cast-start rows carry no target and end rows no site, so `target` is `null` and
+  every closed channel reads `cancelled`.
+- A life-state row counts for the agent across all of its addresses (a relog keeps its
+  history).
+- `revives` is always kept by `blocks` projection, like `squad`.
 
 ## 1.x compatibility rules
 
