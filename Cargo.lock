@@ -93,7 +93,9 @@ name = "axilog-api"
 version = "1.18.0"
 dependencies = [
  "axilog-core",
+ "axilog-ei",
  "axilog-schema",
+ "axlog-format",
  "serde_json",
 ]
 

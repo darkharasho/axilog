@@ -83,6 +83,10 @@ pub struct AxilogMeta {
     /// policy scrubs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub generated_from: Option<String>,
+    /// The input container, set to `"axlog"` only for `.axlog` input.
+    /// Absent for `.evtc`/`.zevtc`, so their output is unchanged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input_format: Option<String>,
 }
 
 /// Why a block is or is not in `blocks`.
@@ -181,7 +185,7 @@ mod tests {
 
     #[test]
     fn meta_omits_generated_from_when_absent() {
-        let m = AxilogMeta { schema: "1.0", version: "0.3.2".into(), generated_from: None };
+        let m = AxilogMeta { schema: "1.0", version: "0.3.2".into(), generated_from: None, input_format: None };
         let v = serde_json::to_value(&m).expect("serializable");
         assert_eq!(v["schema"], "1.0");
         assert_eq!(v["version"], "0.3.2");

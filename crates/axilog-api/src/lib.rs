@@ -55,7 +55,8 @@ pub fn parse_report_v1(
 
     // --- body copied verbatim from axilog-node's
     // --- build_report_v1_from_bytes, minus its `.map_err(napi_err)`.
-    let raw = axilog_core::evtc::decode_raw(bytes)?;
+    let (raw, axlog_meta) = axilog_core::evtc::decode_raw_with_meta(bytes)?;
+    let input_format = axlog_meta.is_some().then(|| "axlog".to_string());
     let enc = axilog_core::model::resolve(&raw);
     let metrics = axilog_core::analysis::analyze(&enc, &raw);
     let replay = want_replay.then(|| {
@@ -159,7 +160,7 @@ pub fn parse_report_v1(
     // Always-on, like `activity`/`squad_buffs` above: one linear scan of
     // `raw.events` with no per-event allocation.
     let focus = axilog_core::analysis::focus::build(&enc, &raw);
-    Ok(axilog_schema::v1::build_report_v1(
+    let mut report_v1 = axilog_schema::v1::build_report_v1(
         &enc,
         &metrics,
         &report,
@@ -184,5 +185,7 @@ pub fn parse_report_v1(
             cc_taken_events: cc_taken_events.as_deref(),
             focus: Some(&focus),
         },
-    ))
+    );
+    report_v1.axilog.input_format = input_format;
+    Ok(report_v1)
 }
