@@ -2647,3 +2647,25 @@ export interface ReportV1 {
   /** Structured, user-facing analysis warnings. Omitted entirely (not `[]`) when there are none. */
   warnings?: WarningOut[]
 }
+
+/**
+ * What `parse`/`parseFromBuffer`/`parseAsync`/`parseBufferAsync` return:
+ * one key per name in `opts.outputs` (default `['native']`), absent for
+ * the rest.
+ *
+ * `native` is what `parseFile` returns. With `opts.blocks` it is a
+ * projection: the envelope (`axilog`, `encounter`, `entities`, `catalogs`,
+ * `coverage`, `warnings`) is whole, and `blocks` carries only the selected
+ * paths -- the type does not narrow, so a projected `blocks.cc` may lack
+ * fields `CcBlock` declares. `ei` is what `parseFileEi` returns.
+ */
+export interface ParseResult {
+  native?: ReportV1
+  ei?: any
+}
+
+/** `ParseResult` with `opts.raw: true`: each output as compact JSON bytes. */
+export interface ParseRawResult {
+  native?: Buffer
+  ei?: Buffer
+}

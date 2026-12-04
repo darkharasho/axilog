@@ -96,46 +96,10 @@ pub struct ParseOptions {
     pub everything: Option<bool>,
 }
 
-/// The six compute gates, resolved once from [`ParseOptions`].
-///
-/// `parse_file_ei` reads its gates through this rather than unpacking
-/// `opts` itself: `everything` is folded in HERE, so a pass added later
-/// cannot be left out of it by forgetting one `|| all` at its call site
-/// (which is exactly the drift `everything` exists to prevent). `parse_file`
-/// and `parse_buffer` no longer use `Gates` at all -- they pass `opts`
-/// straight through to `axilog_api::ParseOpts`, whose own `want_*`
-/// resolvers fold in `everything` the same way.
-#[derive(Clone, Copy)]
-struct Gates {
-    replay: bool,
-    skill_damage: bool,
-    timeseries: bool,
-    missiles: bool,
-    rotation: bool,
-    modifiers: bool,
-}
-
-impl Gates {
-    fn resolve(opts: Option<&ParseOptions>) -> Self {
-        let on = |pick: fn(&ParseOptions) -> Option<bool>| {
-            opts.is_some_and(|o| pick(o).unwrap_or(false) || o.everything.unwrap_or(false))
-        };
-        Gates {
-            replay: on(|o| o.replay),
-            skill_damage: on(|o| o.skill_damage),
-            timeseries: on(|o| o.timeseries),
-            missiles: on(|o| o.missiles),
-            rotation: on(|o| o.rotation),
-            modifiers: on(|o| o.modifiers),
-        }
-    }
-}
-
 /// Maps the napi-facing `ParseOptions` (with `everything`'s union
 /// semantics already folded in by `axilog_api::ParseOpts`'s own
 /// `want_*` resolvers) onto the facade's `ParseOpts`. `None` (no options
-/// passed at all) maps to every flag off, matching `Gates::resolve`'s
-/// existing `opts.is_some_and(..)` behavior for the same input.
+/// passed at all) maps to every flag off.
 fn opts_to_parse_opts(o: Option<&ParseOptions>) -> axilog_api::ParseOpts {
     let o = match o {
         Some(o) => o,
@@ -156,10 +120,9 @@ fn opts_to_parse_opts(o: Option<&ParseOptions>) -> axilog_api::ParseOpts {
 /// absorption: the decode -> resolve -> analyze -> build_report ->
 /// build_report_v1 pipeline this used to hand-roll now lives once in
 /// `axilog-api`, shared with `axilog-cli` and any other native consumer).
-/// `parseFileEi` is untouched and keeps consuming the legacy `Report` via
-/// `build_report_and_ei_inputs_from_bytes` below -- that pipeline needs an
-/// `EiReplay` alongside the `ReportV1` the facade returns, so it is not (yet)
-/// a candidate for this facade. `generated_from` is the origin file NAME
+/// `parseFileEi` and the one-call `parse` family go through the same
+/// facade's `analyze_bytes` (see `ei_json_from_bytes` / `run_parse`).
+/// `generated_from` is the origin file NAME
 /// (never a full path -- paths are environment-specific and routinely
 /// contain a user name, which the PII policy scrubs); `parseBuffer` has no
 /// file name to offer and passes `None`.
@@ -170,186 +133,6 @@ fn build_report_v1_from_bytes(
 ) -> Result<axilog_schema::v1::ReportV1> {
     axilog_api::parse_report_v1(bytes, &opts_to_parse_opts(opts), generated_from)
         .map_err(napi_err)
-}
-
-/// Same decode -> resolve -> analyze pipeline as `build_report_from_bytes`,
-/// but additionally returns the one EI-SHAPE input the adapter still takes
-/// -- the combat-replay position surface the native document deliberately
-/// does not model (see `axilog_ei::EiReplayInput`). The M11 Task 3 activity intervals used to be among them;
-/// side-channel absorption Task 11 moved them onto
-/// `blocks.replay.by_entity`, so both builders now compute them and neither
-/// hands them out.
-///
-/// `want_skill_damage`/`want_timeseries` (final-review fix wave) are
-/// threaded into the `build_report` call below so `parseFileEi`'s
-/// `{ skillDamage: true }`/`{ timeseries: true }` options can actually
-/// surface `totalDamageDist`/`damage1S`/etc in the returned ei-json (see
-/// `axilog_ei::to_ei_json`, which reads those fields straight off
-/// `PlayerOut::skill_damage`/`PlayerOut::per_second` -- previously always
-/// `None` here regardless of what the caller asked for). `want_missiles`
-/// is threaded the same way for symmetry with `parse_buffer`/`parse_file`,
-/// even though `to_ei_json` does not currently read `Report::missiles`.
-#[allow(clippy::type_complexity)]
-fn build_report_and_ei_inputs_from_bytes(
-    bytes: &[u8],
-    want_replay: bool,
-    want_skill_damage: bool,
-    want_timeseries: bool,
-    want_missiles: bool,
-    want_rotation: bool,
-    want_modifiers: bool,
-) -> Result<(
-    axilog_schema::v1::ReportV1,
-    Option<axilog_core::analysis::ei_replay::EiReplay>,
-)> {
-    let raw = axilog_core::evtc::decode_raw(bytes).map_err(napi_err)?;
-    let enc = axilog_core::model::resolve(&raw);
-    let metrics = axilog_core::analysis::analyze(&enc, &raw);
-    let replay = want_replay.then(|| {
-        axilog_core::analysis::replay::build_replay(
-            &raw,
-            &enc,
-            axilog_core::analysis::replay::DEFAULT_POLL_MS,
-        )
-    });
-    let missiles = want_missiles
-        .then(|| axilog_core::analysis::missiles::build_missiles(&raw, &enc));
-    let activity = axilog_core::analysis::replay::build_activity_intervals(&raw, &enc);
-    let replay_extras = axilog_core::analysis::replay_extras::build(&raw);
-    // M15 Task 3: `opts.replay` now DOES affect the ei-json -- it adds
-    // `combatReplayData.{positions, orientations, dc, iconURL}` and the
-    // top-level `combatReplayMetaData`. Same flag, same opt-in cost
-    // rationale as the native block above (see `axilog_ei::to_ei_json`'s
-    // measured size delta).
-    let ei_replay = want_replay
-        .then(|| axilog_core::analysis::ei_replay::build_ei_replay_auto(&raw, &enc));
-    // ei-json path: WITH the per-target split, which is the one shape
-    // `damageModifiersTarget`/`incomingDamageModifiersTarget` need.
-    let damage_mods = want_modifiers.then(|| {
-        axilog_core::analysis::damage_mods::evaluate_catalog_full(
-            &raw, &axilog_core::analysis::damage::InstidRegistry::build(&raw), &enc, true,
-        )
-    });
-    // Task 10, the last of the same story: one pass, two families, two
-    // flags -- so it runs on EITHER gate and each `Passes` field is
-    // re-filtered to the flag that family actually rides.
-    let healing_detail = (want_skill_damage || want_timeseries)
-        .then(|| axilog_core::analysis::healing_detail::build(&raw, &enc))
-        .flatten();
-    // CC-strip-timelines Task 4: the per-player 1s CC/strip lanes on
-    // `blocks.series.by_entity`. Gated on `--timeseries` because it is NOT
-    // cheap: `build_from` derives an `InstidRegistry` (a full pass over
-    // `raw.events`) and the pass itself makes several more scans on top of
-    // that. Only the three address folds it also does are cheap.
-    let entity_series = want_timeseries
-        .then(|| axilog_core::analysis::entity_series::build_from(&enc, &raw, &metrics));
-    let report = axilog_schema::build_report(
-        &enc, &metrics, env!("CARGO_PKG_VERSION"), replay.as_ref(), missiles.as_ref(),
-        want_skill_damage, want_timeseries, want_rotation, damage_mods.as_ref(),
-    );
-    // Side-channel absorption Task 3: the transitional `ei_doc`/
-    // `to_ei_json` signature now also needs the 1.0 `ReportV1` alongside
-    // `report`. `parseFileEi`/`parseBufferEi` have no file name to offer
-    // (unlike `parse_file`'s own `build_report_v1_from_bytes`), so
-    // `generated_from` stays `None`, matching this function's existing
-    // convention.
-    // Task 6: hoisted above the `ReportV1` build, which now consumes them
-    // as native blocks (`minions`, and `healthPercents` on `series`).
-    // MEIGAP Task 3b rides `--skill-damage`; MEIGAP2 row 2 rides
-    // `--timeseries`, GW2EI's own `RawFormatTimelineArrays` gate.
-    let minion_rollups =
-        want_skill_damage.then(|| axilog_core::analysis::minions::build(&raw, &enc));
-    let health_percents =
-        want_timeseries.then(|| axilog_core::analysis::health::ei_health_percents(&raw, &enc));
-    // MEIGAP Task 2b/2c/2d: the three `targets[]` mirrors. `enemy_series`
-    // and `target_conditions` ride the timeseries flag (GW2EI's own
-    // `RawFormatTimelineArrays` gate on `targets[].damage1S` at
-    // `JsonActorBuilder.cs:63` and on `statesPerSource` at
-    // `JsonBuffsUptimeBuilder.cs:52`); `enemy_dist` rides the skill-damage
-    // flag, the one that already gates every other per-skill block. All
-    // three are standalone passes -- `analyze()` above does not compute
-    // them, so an unflagged call pays nothing.
-    //
-    // Tasks 7 and 8 hoisted `enemy_sets`/`enemy_dist`/`enemy_series` above
-    // the `ReportV1` build, which now consumes both passes as enemy rows on
-    // the `damage` and `series` blocks.
-    let enemy_sets = (want_timeseries || want_skill_damage).then(|| {
-        let enemies: std::collections::BTreeSet<u64> =
-            enc.enemies.iter().flat_map(|e| e.agent_addrs.iter().copied()).collect();
-        let enemy_addr_to_rep: std::collections::BTreeMap<u64, u64> = enc
-            .enemies
-            .iter()
-            .flat_map(|e| e.agent_addrs.iter().map(move |&a| (a, e.id)))
-            .collect();
-        (enemies, enemy_addr_to_rep)
-    });
-    let enemy_dist = enemy_sets
-        .as_ref()
-        .filter(|_| want_skill_damage)
-        .map(|(en, rep)| axilog_core::analysis::skill_damage::build_enemy_dist(&raw, en, rep));
-    // Task 8: hoisted above the `ReportV1` build for the same reason Task 7
-    // hoisted `enemy_dist` -- the native `series` block consumes it now.
-    let enemy_series = enemy_sets.as_ref().filter(|_| want_timeseries).map(|(en, rep)| {
-        axilog_core::analysis::timeseries::build_enemy_series(
-            &enc,
-            &raw,
-            &axilog_core::analysis::damage::InstidRegistry::build(&raw),
-            en,
-            rep,
-        )
-    });
-    // MEIGAP2 row 1 -- same gate the CLI uses (`--skill-damage`, the gate
-    // on the distributions these columns annotate). Computed BEFORE the
-    // reprojection, not after: side-channel absorption Task 9 made it an
-    // input to `blocks.damage` rather than a side channel handed to the
-    // ei-json adapter, so it has to exist by the time that block is built.
-    let dist_outcomes =
-        want_skill_damage.then(|| axilog_core::analysis::dist_outcomes::build(&raw, &enc));
-    // MEIGAP Task 1b / Task 2d: the two timeline passes, gated on the
-    // timeseries flag -- the same setting GW2EI gates their arrays behind
-    // (`RawFormatTimelineArrays`). Absorption Task 12 made them inputs to
-    // `blocks.boons`/`blocks.conditions` rather than side channels handed
-    // to the ei-json adapter, so they must exist before the reprojection.
-    let boon_states = want_timeseries
-        .then(|| axilog_core::analysis::buffs::states::build(&raw, &enc, &metrics.boons));
-    let target_conditions =
-        want_timeseries.then(|| axilog_core::analysis::target_conditions::build(&raw, &enc));
-    let self_effects =
-        want_timeseries.then(|| axilog_core::analysis::self_effects::build(&raw, &enc));
-    // Always-on, like `activity` above: this pass emits uptime only, at
-    // the cost `blocks.boons`' own always-on half already carries. Gating
-    // it would empty axibridge's Special Buffs and Sigil/Relic sections on
-    // every default parse.
-    let squad_buffs = axilog_core::analysis::squad_buffs::build(&raw, &enc);
-    let focus = axilog_core::analysis::focus::build(&enc, &raw);
-    // The attributed detail behind `received_cc_count` and the `cc_taken`
-    // lane -- which skill landed each incoming CC, from whom, and when.
-    // Gated with the lane it decomposes (see `Passes::cc_taken_events`).
-    let cc_taken_events =
-        want_timeseries.then(|| axilog_core::analysis::cc::taken_events_for(&enc, &raw));
-    let report_v1 = axilog_schema::v1::build_report_v1(
-        &enc, &metrics, &report, env!("CARGO_PKG_VERSION"), None,
-        &axilog_schema::v1::Passes {
-            damage_mods: damage_mods.as_ref(),
-            minions: minion_rollups.as_ref(),
-            health_percents: health_percents.as_ref(),
-            enemy_dist: enemy_dist.as_ref(),
-            enemy_series: enemy_series.as_ref(),
-            dist_outcomes: dist_outcomes.as_ref(),
-            healing_detail: healing_detail.as_ref().filter(|_| want_skill_damage),
-            healing_series: healing_detail.as_ref().filter(|_| want_timeseries),
-            entity_series: entity_series.as_ref(),
-            activity: Some(&activity),
-            replay_extras: Some(&replay_extras),
-            boon_states: boon_states.as_ref(),
-            target_conditions: target_conditions.as_ref(),
-            self_effects: self_effects.as_ref(),
-            squad_buffs: Some(&squad_buffs),
-            focus: Some(&focus),
-            cc_taken_events: cc_taken_events.as_deref(),
-        },
-    );
-    Ok((report_v1, ei_replay))
 }
 
 fn report_v1_to_value(report: &axilog_schema::v1::ReportV1) -> Result<Value> {
@@ -415,15 +198,18 @@ pub fn parse_buffer(buf: Buffer, opts: Option<ParseOptions>) -> Result<Value> {
 /// entirely keeps every existing zero-arg call site's behavior unchanged.
 #[napi]
 pub fn parse_file_ei(path: String, opts: Option<ParseOptions>) -> Result<Value> {
-    let g = Gates::resolve(opts.as_ref());
     let bytes = std::fs::read(&path).map_err(napi_err)?;
-    let (report_v1, ei_replay) = build_report_and_ei_inputs_from_bytes(
-        &bytes, g.replay, g.skill_damage, g.timeseries, g.missiles, g.rotation,
-        g.modifiers,
-    )?;
-    Ok(axilog_ei::to_ei_json(
-        &report_v1, ei_replay.as_ref(),
-    ))
+    ei_json_from_bytes(&bytes, opts.as_ref())
+}
+
+/// The ei-json pipeline: `axilog_api::analyze_bytes` run `for_ei` (it adds
+/// the damage-modifier per-target split and the EI-shaped replay), then
+/// `axilog_ei::to_ei_json`. `generated_from` stays `None`, as it always
+/// has on this path -- `to_ei_json` does not read it.
+fn ei_json_from_bytes(bytes: &[u8], opts: Option<&ParseOptions>) -> Result<Value> {
+    let a = axilog_api::analyze_bytes(bytes, &opts_to_parse_opts(opts), None, true)
+        .map_err(napi_err)?;
+    Ok(axilog_ei::to_ei_json(&a.report, a.ei_replay.as_ref()))
 }
 
 /// Rewrites every player's character/account name in the `.zevtc` at
@@ -445,4 +231,314 @@ pub fn anonymize_file(in_path: String, out_path: String) -> Result<u32> {
     std::fs::write(&out_path, zipped).map_err(napi_err)?;
 
     Ok(rewritten as u32)
+}
+
+// ---------------------------------------------------------------------
+// One-call parse: `parse` / `parseBuffer`-style entry points that decode
+// and analyze a log ONCE and render any of the outputs from that one
+// analysis, optionally projected, optionally as raw JSON bytes, and
+// optionally off the JS thread.
+// ---------------------------------------------------------------------
+
+/// Options for `parse`/`parseFromBuffer`/`parseAsync`/`parseBufferAsync`:
+/// every `ParseOptions` field with the same name and meaning, plus
+/// `outputs`, `blocks` and `raw`.
+///
+/// `outputs` picks what to render from the one analysis: `'native'` (what
+/// `parseFile` returns) and/or `'ei'` (what `parseFileEi` returns).
+/// Defaults to `['native']`. An unknown name is an error.
+///
+/// `blocks` projects the native document onto a list of dot paths
+/// (`'blocks.damage'`, `'blocks.cc.taken_events'`, ...). The envelope keys
+/// `axilog`, `encounter`, `entities`, `catalogs`, `coverage` and
+/// `warnings` are always kept (`coverage` so an absent block still says
+/// whether it was not computed or empty); everything under `blocks` is
+/// dropped unless a path selects it. Paths are checked against the
+/// format's real field names before the log is decoded -- an unknown path
+/// is an error that names it. A valid path whose value this parse did not
+/// compute is simply absent. Requires `'native'` in `outputs`. Omit it
+/// for the whole document.
+///
+/// `raw: true` returns each output as a `Buffer` of compact JSON instead
+/// of a JS object -- no JS object is built at all. Key order follows the
+/// Rust structs, so compare parsed values, not bytes, against `parseFile`.
+#[napi(object)]
+#[derive(Default, Clone)]
+pub struct ParseCallOptions {
+    pub replay: Option<bool>,
+    pub skill_damage: Option<bool>,
+    pub timeseries: Option<bool>,
+    pub missiles: Option<bool>,
+    pub rotation: Option<bool>,
+    pub modifiers: Option<bool>,
+    /// See `ParseOptions.everything`.
+    pub everything: Option<bool>,
+    #[napi(ts_type = "Array<'native' | 'ei'>")]
+    pub outputs: Option<Vec<String>>,
+    pub blocks: Option<Vec<String>>,
+    pub raw: Option<bool>,
+}
+
+/// A validated `ParseCallOptions`. `Send`, so it can ride an `AsyncTask`.
+struct Request {
+    opts: ParseOptions,
+    native: bool,
+    ei: bool,
+    blocks: Option<Vec<String>>,
+    raw: bool,
+}
+
+impl Request {
+    fn from_options(o: Option<ParseCallOptions>) -> Result<Self> {
+        let o = o.unwrap_or_default();
+        let opts = ParseOptions {
+            replay: o.replay,
+            skill_damage: o.skill_damage,
+            timeseries: o.timeseries,
+            missiles: o.missiles,
+            rotation: o.rotation,
+            modifiers: o.modifiers,
+            everything: o.everything,
+        };
+        let (mut native, mut ei) = (false, false);
+        match o.outputs.as_deref() {
+            None => native = true,
+            Some([]) => {
+                return Err(napi_err(
+                    "outputs is empty: name at least one of 'native', 'ei' (or omit it for ['native'])",
+                ))
+            }
+            Some(list) => {
+                for name in list {
+                    match name.as_str() {
+                        "native" => native = true,
+                        "ei" => ei = true,
+                        other => {
+                            return Err(napi_err(format!(
+                                "unknown output \"{other}\": expected 'native' or 'ei'"
+                            )))
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(paths) = o.blocks.as_deref() {
+            if !native {
+                return Err(napi_err(
+                    "blocks projects the native document: add 'native' to outputs",
+                ));
+            }
+            // Fail before the (expensive) decode, not after it.
+            axilog_api::project::check_paths(paths).map_err(napi_err)?;
+        }
+        Ok(Request { opts, native, ei, blocks: o.blocks, raw: o.raw.unwrap_or(false) })
+    }
+}
+
+/// One rendered output: a JSON value still to be turned into a JS object,
+/// or finished compact JSON bytes.
+enum Payload {
+    Json(Value),
+    Raw(Vec<u8>),
+}
+
+impl Payload {
+    fn from_value(v: Value, raw: bool) -> Result<Self> {
+        if raw {
+            to_json_bytes(&v).map(Payload::Raw)
+        } else {
+            Ok(Payload::Json(v))
+        }
+    }
+}
+
+/// serde_json's compact formatter, except that an `f32` is written as the
+/// `f64` it widens to. That is what the object outputs carry: they go
+/// through `serde_json::Value`, which stores every float as `f64`, so a
+/// position `-8385.735_f32` reaches JS as `-8385.7353515625`. Writing the
+/// short `f32` form here would make `JSON.parse(raw)` disagree with the
+/// non-raw result in the low digits.
+struct WidenF32;
+
+impl serde_json::ser::Formatter for WidenF32 {
+    fn write_f32<W: ?Sized + std::io::Write>(&mut self, writer: &mut W, value: f32) -> std::io::Result<()> {
+        self.write_f64(writer, f64::from(value))
+    }
+}
+
+fn to_json_bytes<T: serde::Serialize + ?Sized>(value: &T) -> Result<Vec<u8>> {
+    let mut out = Vec::with_capacity(1 << 20);
+    let mut ser = serde_json::Serializer::with_formatter(&mut out, WidenF32);
+    value.serialize(&mut ser).map_err(napi_err)?;
+    Ok(out)
+}
+
+impl ToNapiValue for Payload {
+    unsafe fn to_napi_value(env: sys::napi_env, val: Self) -> Result<sys::napi_value> {
+        match val {
+            Payload::Json(v) => Value::to_napi_value(env, v),
+            Payload::Raw(bytes) => Buffer::to_napi_value(env, Buffer::from(bytes)),
+        }
+    }
+}
+
+/// `{ native?, ei? }`: only the requested keys are set (absent, not
+/// `undefined`, for the rest).
+pub struct ParseOutput {
+    native: Option<Payload>,
+    ei: Option<Payload>,
+}
+
+impl TypeName for ParseOutput {
+    fn type_name() -> &'static str {
+        "ParseResult"
+    }
+    fn value_type() -> ValueType {
+        ValueType::Object
+    }
+}
+
+impl ToNapiValue for ParseOutput {
+    unsafe fn to_napi_value(env: sys::napi_env, val: Self) -> Result<sys::napi_value> {
+        let mut obj = Object::new(&Env::from_raw(env))?;
+        if let Some(p) = val.native {
+            obj.set("native", p)?;
+        }
+        if let Some(p) = val.ei {
+            obj.set("ei", p)?;
+        }
+        Object::to_napi_value(env, obj)
+    }
+}
+
+/// The whole one-call pipeline, minus the final JS conversion: one decode,
+/// one analysis, then each requested output rendered from it. Pure Rust,
+/// so it runs unchanged on the libuv pool for the async variants.
+///
+/// When both outputs are asked for, the analysis is run `for_ei` (the
+/// ei-json renderer needs the damage-mod per-target split and the
+/// EI-shaped replay); ei-json is rendered first, then
+/// `Analysis::strip_ei_only` removes the ei-only extras so the native
+/// document is exactly `parseFile`'s.
+fn run_parse(bytes: &[u8], generated_from: Option<&str>, req: &Request) -> Result<ParseOutput> {
+    let mut a = axilog_api::analyze_bytes(
+        bytes,
+        &opts_to_parse_opts(Some(&req.opts)),
+        generated_from,
+        req.ei,
+    )
+    .map_err(napi_err)?;
+    let ei = if req.ei {
+        let v = axilog_ei::to_ei_json(&a.report, a.ei_replay.take().as_ref());
+        Some(Payload::from_value(v, req.raw)?)
+    } else {
+        None
+    };
+    let native = if req.native {
+        a.strip_ei_only();
+        Some(match (&req.blocks, req.raw) {
+            (None, false) => Payload::Json(report_v1_to_value(&a.report)?),
+            // Straight from the structs: no intermediate `Value` tree.
+            (None, true) => Payload::Raw(to_json_bytes(&a.report)?),
+            (Some(paths), raw) => {
+                let v = axilog_api::project::project(&a.report, paths).map_err(napi_err)?;
+                Payload::from_value(v, raw)?
+            }
+        })
+    } else {
+        None
+    };
+    Ok(ParseOutput { native, ei })
+}
+
+fn file_name(path: &str) -> Option<String> {
+    std::path::Path::new(path).file_name().and_then(|s| s.to_str()).map(str::to_owned)
+}
+
+/// Parses the log at `path` ONCE and returns `{ native?, ei? }` -- see
+/// `ParseCallOptions` for `outputs`, `blocks` and `raw`. With
+/// `outputs: ['native']` and no `blocks` the `native` value equals
+/// `parseFile(path, opts)`; with `outputs: ['ei']`, `ei` equals
+/// `parseFileEi(path, opts)` -- for both at once, from one decode and one
+/// analysis. `native.axilog.generated_from` is the file NAME, as in
+/// `parseFile`. Synchronous: blocks the calling thread (see `parseAsync`).
+#[napi(ts_return_type = "ParseResult")]
+pub fn parse(path: String, opts: Option<ParseCallOptions>) -> Result<ParseOutput> {
+    let req = Request::from_options(opts)?;
+    let bytes = std::fs::read(&path).map_err(napi_err)?;
+    run_parse(&bytes, file_name(&path).as_deref(), &req)
+}
+
+/// `parse` over an already-read buffer. Like `parseBuffer`, there is no
+/// file name, so `native.axilog.generated_from` is absent.
+///
+/// Not called `parseBuffer`: that name is taken by the existing
+/// native-only function, whose signature and return shape stay as they
+/// are.
+#[napi(ts_return_type = "ParseResult")]
+pub fn parse_from_buffer(buf: Buffer, opts: Option<ParseCallOptions>) -> Result<ParseOutput> {
+    let req = Request::from_options(opts)?;
+    run_parse(buf.as_ref(), None, &req)
+}
+
+/// Where an async parse gets its bytes. A path is read on the worker; a
+/// buffer is copied on the JS thread before the task is queued, so the
+/// worker never touches JS memory and the caller may reuse the buffer.
+enum Source {
+    Path(String),
+    Bytes(Vec<u8>),
+}
+
+pub struct ParseTask {
+    source: Source,
+    /// An option error is carried into the task rather than thrown, so the
+    /// async variants always return a promise and report it as a
+    /// rejection; `compute` fails on it before reading anything.
+    req: std::result::Result<Request, String>,
+}
+
+impl ParseTask {
+    fn new(source: Source, opts: Option<ParseCallOptions>) -> AsyncTask<ParseTask> {
+        let req = Request::from_options(opts).map_err(|e| e.reason.clone());
+        AsyncTask::new(ParseTask { source, req })
+    }
+}
+
+impl Task for ParseTask {
+    type Output = ParseOutput;
+    type JsValue = ParseOutput;
+
+    fn compute(&mut self) -> Result<ParseOutput> {
+        let req = self.req.as_ref().map_err(napi_err)?;
+        match &self.source {
+            Source::Path(path) => {
+                let bytes = std::fs::read(path).map_err(napi_err)?;
+                run_parse(&bytes, file_name(path).as_deref(), req)
+            }
+            Source::Bytes(bytes) => run_parse(bytes, None, req),
+        }
+    }
+
+    fn resolve(&mut self, _env: Env, output: ParseOutput) -> Result<ParseOutput> {
+        Ok(output)
+    }
+}
+
+/// `parse`, off the JS thread: the read, decode, analysis, projection and
+/// (with `raw`) JSON encoding all run on the libuv thread pool. Only the
+/// final conversion to JS objects runs on the JS thread -- with
+/// `raw: true` that is just wrapping the bytes in a `Buffer`. Every error,
+/// including an option error (unknown output or block path), is a
+/// rejection, never a synchronous throw; an option error rejects before
+/// the log is read.
+#[napi(ts_return_type = "Promise<ParseResult>")]
+pub fn parse_async(path: String, opts: Option<ParseCallOptions>) -> AsyncTask<ParseTask> {
+    ParseTask::new(Source::Path(path), opts)
+}
+
+/// `parseFromBuffer`, off the JS thread (see `parseAsync`). The buffer is
+/// copied before the task is queued.
+#[napi(ts_return_type = "Promise<ParseResult>")]
+pub fn parse_buffer_async(buf: Buffer, opts: Option<ParseCallOptions>) -> AsyncTask<ParseTask> {
+    ParseTask::new(Source::Bytes(buf.to_vec()), opts)
 }
