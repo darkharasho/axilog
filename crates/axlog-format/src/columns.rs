@@ -206,9 +206,10 @@ fn inflate(name: &str, raw_len: usize, frame: &[u8]) -> Result<Vec<u8>, FormatEr
 }
 
 impl<'a> ColumnReader<'a> {
-    /// Parse the directory. Checks every column fits the buffer, that fixed-width columns hold
-    /// exactly `rows * width` bytes, and that compressed columns declare exactly that many raw
-    /// bytes, within a cap. Allocates nothing proportional to `rows`; decompresses nothing.
+    /// Parse the directory. Checks every column fits the buffer, that names are unique, that
+    /// fixed-width columns hold exactly `rows * width` bytes, and that compressed columns of a
+    /// known inner type declare exactly that many raw bytes, within a cap. Unknown tags, and
+    /// compressed columns of an unknown inner tag, are accepted at any length. Allocates nothing proportional to `rows`; decompresses nothing.
     pub fn parse(b: &'a [u8]) -> Result<Self, FormatError> {
         let trunc = |w: &str| FormatError::Truncated { what: format!("column table {w}") };
         if b.len() < 6 {
@@ -231,6 +232,13 @@ impl<'a> ColumnReader<'a> {
             let len = usize::try_from(len).map_err(|_| bad(format!("column {name}: length too large")))?;
             dir.push((name, tag, len));
         }
+        // Column names are unique within a table.
+        let mut seen = std::collections::HashSet::with_capacity(dir.len());
+        for &(name, _, _) in &dir {
+            if !seen.insert(name) {
+                return Err(bad(format!("duplicate column {name}")));
+            }
+        }
         // Compressed columns may not claim more than 64 times the table's own size (floor
         // 1 MiB) in total. The `.axlog` reader only accepts zstd columns in sections stored
         // uncompressed (`file.rs`), so the table is file bytes and this bounds the inflated
@@ -252,10 +260,15 @@ impl<'a> ColumnReader<'a> {
             if tag == TAG_ZSTD {
                 let (inner, raw_len, _) = zstd_parts(data)
                     .ok_or_else(|| bad(format!("column {name}: zstd column header cut short")))?;
-                let w = tag_width(inner)
-                    .ok_or_else(|| bad(format!("column {name}: zstd column of non-fixed tag {inner}")))?;
-                if (rows as u64).checked_mul(w as u64) != Some(raw_len) {
-                    return Err(bad(format!("column {name}: raw_len {raw_len} does not match {rows} rows")));
+                // An inner tag without a width this reader knows is a column from a later
+                // minor version: opaque, never inflated, and only an error if asked for
+                // (`source`). Its raw_len still counts toward the cap.
+                if let Some(w) = tag_width(inner) {
+                    if (rows as u64).checked_mul(w as u64) != Some(raw_len) {
+                        return Err(bad(format!(
+                            "column {name}: raw_len {raw_len} does not match {rows} rows"
+                        )));
+                    }
                 }
                 raw_total = raw_total.saturating_add(raw_len);
                 if raw_total > raw_cap {
@@ -282,7 +295,7 @@ impl<'a> ColumnReader<'a> {
             return Ok(Source::Plain(data));
         }
         if *t == TAG_ZSTD && tag_width(tag).is_some() {
-            // `parse` checked the header and raw_len.
+            // `parse` checked the header, and raw_len for every inner tag with a known width.
             let (inner, raw_len, frame) = zstd_parts(data).expect("checked by parse");
             if inner == tag {
                 return Ok(Source::Zstd { raw_len: raw_len as usize, frame });
@@ -523,8 +536,9 @@ mod tests {
         assert!(ColumnReader::parse(&one_col(16, TAG_ZSTD, &[TAG_U8, 16, 0])).is_err());
         // raw_len not rows * width.
         assert!(ColumnReader::parse(&one_col(16, TAG_ZSTD, &zcol(TAG_U8, 15, &frame))).is_err());
-        // Inner tag without a fixed width.
-        assert!(ColumnReader::parse(&one_col(16, TAG_ZSTD, &zcol(TAG_BLOB, 16, &frame))).is_err());
+        // Inner tag without a fixed width: opaque (see `future_zstd_column_is_opaque`).
+        let r = one_col(16, TAG_ZSTD, &zcol(TAG_BLOB, 16, &frame));
+        assert!(ColumnReader::parse(&r).unwrap().blob("z").is_err());
         // A huge row count with a matching raw_len is refused before anything is allocated.
         let huge = one_col(u32::MAX, TAG_ZSTD, &zcol(TAG_U64, u32::MAX as u64 * 8, &frame));
         assert!(ColumnReader::parse(&huge).is_err());
@@ -540,5 +554,67 @@ mod tests {
                 let _ = r.scalars::<u8>("z");
             }
         }
+    }
+
+    /// A table with one known u8 column `a` and one extra column `(name, tag, data)`.
+    fn with_extra(rows: u32, name: &str, tag: u8, data: &[u8]) -> Vec<u8> {
+        let a = vec![7u8; rows as usize];
+        let mut out = rows.to_le_bytes().to_vec();
+        out.extend_from_slice(&2u16.to_le_bytes());
+        for (n, t, len) in [("a", TAG_U8, a.len()), (name, tag, data.len())] {
+            out.push(n.len() as u8);
+            out.extend_from_slice(n.as_bytes());
+            out.push(t);
+            out.extend_from_slice(&(len as u64).to_le_bytes());
+        }
+        out.extend_from_slice(&a);
+        out.extend_from_slice(data);
+        out
+    }
+
+    #[test]
+    fn future_zstd_column_is_opaque() {
+        // A later minor version may wrap a new fixed-width type (here inner tag 99, width
+        // unknown to this reader) in a zstd column. Its raw_len is not rows * anything we
+        // know, and its frame is never inflated: the rest of the table must still read.
+        for inner in [99u8, 0, TAG_BLOB, TAG_ZSTD] {
+            let b = with_extra(4, "future", TAG_ZSTD, &zcol(inner, 1234, &[1, 2, 3]));
+            let r = ColumnReader::parse(&b).unwrap_or_else(|e| panic!("inner {inner}: {e:?}"));
+            assert_eq!(r.scalars::<u8>("a").unwrap(), vec![7; 4]);
+            // Asking for it as any type this reader knows is a type mismatch.
+            match r.scalars::<u32>("future") {
+                Err(FormatError::Corrupt(m)) => assert!(m.contains("future"), "{m}"),
+                other => panic!("expected Corrupt, got {other:?}"),
+            }
+            assert!(r.blob("future").is_err());
+        }
+        // Its raw_len still counts toward the inflation cap.
+        let b = with_extra(4, "future", TAG_ZSTD, &zcol(99, u64::MAX, &[]));
+        assert!(ColumnReader::parse(&b).is_err());
+        // A zstd column must still carry its 9-byte header.
+        let b = with_extra(4, "future", TAG_ZSTD, &[99, 1, 2]);
+        assert!(ColumnReader::parse(&b).is_err());
+    }
+
+    #[test]
+    fn unknown_plain_tag_any_length_is_ignored() {
+        for len in [0usize, 1, 5, 1000] {
+            let b = with_extra(4, "future", 200, &vec![9u8; len]);
+            let r = ColumnReader::parse(&b).unwrap();
+            assert_eq!(r.scalars::<u8>("a").unwrap(), vec![7; 4]);
+            assert!(r.scalars::<u8>("future").is_err());
+        }
+    }
+
+    #[test]
+    fn duplicate_column_name_is_corrupt() {
+        let b = with_extra(4, "a", TAG_U8, &[1, 2, 3, 4]);
+        match ColumnReader::parse(&b) {
+            Err(FormatError::Corrupt(m)) => assert!(m.contains("duplicate column a"), "{m}"),
+            Ok(_) => panic!("expected Corrupt, got Ok"),
+            Err(e) => panic!("expected Corrupt, got {e:?}"),
+        }
+        // Even when the duplicate is an unknown tag.
+        assert!(ColumnReader::parse(&with_extra(4, "a", 200, &[1])).is_err());
     }
 }
