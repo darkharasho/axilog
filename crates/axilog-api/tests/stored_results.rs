@@ -72,7 +72,9 @@ fn block_paths() -> Vec<String> {
         "blocks.series",
         "blocks.contribution",
         "blocks.boons",
+        "blocks.conditions",
         "blocks.cc.taken_events",
+        "blocks.focus",
     ]
     .map(String::from)
     .to_vec()
