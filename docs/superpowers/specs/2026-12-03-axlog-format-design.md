@@ -184,7 +184,15 @@ Field details:
 - **`EVNT`**: one column per `RawEvent` field.
   - **Time** is delta-encoded from the previous event.
   - **Agent addresses** are mapped to indices into `AGNT`.
+    *Not done in stage 1.* `src_agent` and `dst_agent` are stored as the raw u64 EVTC values.
+    The round trip must be lossless, and in several statechange rows these fields are not
+    addresses at all but carry other data, so an index mapping would need an escape for
+    every value that is not a known address. Removing or re-encoding `src_agent` /
+    `dst_agent` later is a major version bump.
   - **Rarely-set columns** are sparse: a presence bitmap plus values.
+    *Measured and rejected in stage 1:* sparse columns made decode slower (expanding them
+    back to dense columns cost more than the smaller inflation saved; `docs/BENCHMARKS.md`,
+    "`.axlog` decode", attempts 2a and 2b), so the format has no sparse tag.
   - Then each column, or the whole section, is compressed with zstd. The exact column
     grouping is the builder's call, tuned by benchmark.
   - **Extension rows** (healing `0x9c9b3c99`, AXID) are stored as ordinary events, so
