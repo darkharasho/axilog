@@ -1,12 +1,12 @@
 //! The public `.axlog` file API: whole-file read and write, and EVTC conversion.
 
-use crate::container::{read_container, write_container, Codec, Section, SectionId};
+use crate::container::{read_container, write_container, Codec, Container, Section, SectionId};
 use crate::error::FormatError;
-use crate::evtc::{parse_evtc, render_evtc, Evtc};
+use crate::evtc::{parse_evtc, render_evtc, Evtc, EvtcAgent, EvtcHeader, EvtcSkill};
 use crate::meta::{decode_meta, encode_meta, Meta, META_ID};
 use crate::tables::{
-    decode_agents, decode_events, decode_head, decode_skills, encode_agents, encode_events,
-    encode_head, encode_skills,
+    decode_agents, decode_head, decode_skills, encode_agents, encode_events, encode_head,
+    encode_skills, EventColumns,
 };
 
 pub const HEAD_ID: SectionId = *b"HEAD";
@@ -37,7 +37,8 @@ pub fn to_evtc_bytes(f: &AxlogFile) -> Vec<u8> {
 }
 
 /// Serialize to `.axlog` bytes. Section order: `META`, `HEAD`, `AGNT`, `SKIL`, `EVNT`, then
-/// `extra`; every section is zstd-compressed.
+/// `extra`. Every section is zstd-compressed, except `EVNT`, whose columns are each their own
+/// zstd frame.
 ///
 /// # Panics
 /// If an `extra` section uses one of the five reserved ids, or two `extra` sections share an
@@ -65,15 +66,33 @@ pub fn write_axlog(f: &AxlogFile) -> Vec<u8> {
         (HEAD_ID, Codec::Zstd, &head),
         (AGNT_ID, Codec::Zstd, &agnt),
         (SKIL_ID, Codec::Zstd, &skil),
-        (EVNT_ID, Codec::Zstd, &evnt),
+        // Already compressed column by column; see `encode_events`.
+        (EVNT_ID, Codec::None, &evnt),
     ];
     sections.extend(f.extra.iter().map(|s| (s.id, Codec::Zstd, s.data.as_slice())));
     write_container(&sections)
 }
 
-/// Decode a whole `.axlog` file.
-pub fn read_axlog(bytes: &[u8]) -> Result<AxlogFile, FormatError> {
+/// A `.axlog` file with every section decoded except the events, which are kept as checked
+/// columns ([`EventColumns`]) instead of `Vec<EvtcEvent>`. For callers that turn events into
+/// their own row type in one pass. Unknown sections are skipped.
+pub struct AxlogTables {
+    pub meta: Meta,
+    pub header: EvtcHeader,
+    pub agents: Vec<EvtcAgent>,
+    pub skills: Vec<EvtcSkill>,
+    /// EVTC bytes after the last whole event; see [`Evtc::trailing`].
+    pub trailing: Vec<u8>,
+    pub events: EventColumns<'static>,
+}
+
+/// Decode a `.axlog` file's tables, leaving the events as columns (see [`AxlogTables`]).
+pub fn read_axlog_tables(bytes: &[u8]) -> Result<AxlogTables, FormatError> {
     let c = read_container(bytes)?;
+    read_tables(&c)
+}
+
+fn read_tables(c: &Container<'_>) -> Result<AxlogTables, FormatError> {
     let need = |id: SectionId| {
         c.section(id)?.ok_or_else(|| {
             FormatError::Corrupt(format!("missing section {}", String::from_utf8_lossy(&id)))
@@ -86,7 +105,20 @@ pub fn read_axlog(bytes: &[u8]) -> Result<AxlogFile, FormatError> {
     let (header, trailing) = decode_head(&need(HEAD_ID)?)?;
     let agents = decode_agents(&need(AGNT_ID)?)?;
     let skills = decode_skills(&need(SKIL_ID)?)?;
-    let events = decode_events(&need(EVNT_ID)?)?;
+    // Borrowed when stored uncompressed (the writer's choice for `EVNT`, whose columns are
+    // compressed one by one), so the section is not copied before its columns are inflated.
+    let evnt = c.section_ref(EVNT_ID)?.ok_or_else(|| {
+        FormatError::Corrupt(format!("missing section {}", String::from_utf8_lossy(&EVNT_ID)))
+    })?;
+    let events = EventColumns::parse(&evnt)?.into_owned();
+    Ok(AxlogTables { meta, header, agents, skills, trailing, events })
+}
+
+/// Decode a whole `.axlog` file.
+pub fn read_axlog(bytes: &[u8]) -> Result<AxlogFile, FormatError> {
+    let c = read_container(bytes)?;
+    let t = read_tables(&c)?;
+    let events = t.events.to_vec();
     let mut extra = Vec::new();
     for id in c.ids() {
         if !RESERVED.contains(&id) {
@@ -94,6 +126,7 @@ pub fn read_axlog(bytes: &[u8]) -> Result<AxlogFile, FormatError> {
             extra.push(Section { id, data });
         }
     }
+    let AxlogTables { meta, header, agents, skills, trailing, .. } = t;
     Ok(AxlogFile { meta, evtc: Evtc { header, agents, skills, events, trailing }, extra })
 }
 

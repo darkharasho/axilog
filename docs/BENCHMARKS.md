@@ -1381,3 +1381,83 @@ so its matched-surface numbers still carried the uncurated 624-agent
 Harness: `/var/tmp/mstephens/axilog-bench/run-ei-compare.sh <log> <tag>`
 (not committed — it hardcodes local paths). Real-log figures are counts and
 timings only; the log itself stays gitignored.
+
+## `.axlog` decode (2026-12-03, axlog-format stage 1)
+
+Target, from the `.axlog` design spec: `decode_raw` on an `.axlog` takes at
+most 50% of `decode_raw` on the `.zevtc` of the same log.
+
+**Result on the committed fixture: met, at 0.39-0.40×.** The real-log check
+(583,194 events, 74.977 ms `.zevtc` baseline in the MPERF table above) **is
+still pending**: `AXILOG_BENCH_LOG` was not set on the machine that took
+these numbers. Run
+`AXILOG_BENCH_LOG=<real log> cargo bench -p axilog-cli --bench pipeline -- real_log/decode_raw`
+to close it.
+
+The bench now builds the `.axlog` once from the same bytes (outside the timed
+loop) and adds a `decode_raw (.axlog)` arm next to `decode_raw`, so both
+formats are measured in the same run. Absolute times drift on this machine (a
+game was running), so compare the ratio, not the milliseconds. Command:
+`cargo bench -p axilog-cli --bench pipeline -- decode_raw`.
+
+### File size (fixture, 120,435 events)
+
+| file | bytes |
+|---|---|
+| `wvw-small.anon.zevtc` | 1,539,537 |
+| `.axlog`, final layout (each `EVNT` column its own zstd frame) | 1,300,317 (84.5%) |
+| `.axlog`, before tuning (whole `EVNT` section one zstd frame) | 1,299,581 |
+
+Splitting `EVNT` into per-column frames cost 736 bytes (0.06%).
+
+### Every attempt, in order
+
+Each row is one bench run with both arms; `ratio` = `.axlog` / `.zevtc`.
+
+| # | change | `.zevtc` | `.axlog` | ratio |
+|---|---|---|---|---|
+| 0 | untuned: `read_axlog` -> `Vec<EvtcEvent>` -> `Vec<RawEvent>` | 10.062 ms | 8.5656 ms | 0.85 |
+| 1 | option 1: `EVNT` read as columns (`read_axlog_tables`, `EventColumns`), mapped straight to `RawEvent` | 9.8376 ms | 7.7158 ms | 0.78 |
+| 2a | option 2 on top of 1: sparse columns (presence bitmap + non-zero values) when that halves a column | 9.7360 ms | 8.5781 ms | 0.88 |
+| 2b | option 2, sparse only when it quarters a column | 9.9393 ms | 7.9154 ms | 0.80 |
+| 3a | option 2 reverted; option 3: every `EVNT` column its own zstd frame, inflated on scoped threads | 9.7905 ms | 7.4512 ms | 0.76 |
+| 3b | 3a, columns inflated once instead of twice (validation pass reused), iterator over the columns | 9.9625 ms | 7.8293 ms | 0.79 |
+| 3c | 3b, rows built a 256-row block at a time | 9.8038 ms | 6.9127 ms | 0.71 |
+| 3d | 3b, rows built by one indexed loop over exact-length column slices | 9.7959 ms | 5.8874 ms | 0.60 |
+| 3e | 3d, rows mapped into `Vec<RawEvent>` in parallel row ranges; uncompressed `EVNT` borrowed, not copied | 9.7649 ms | 3.8514 ms | **0.39** |
+| final | 3e, two confirming runs | 9.8063 / 9.9838 ms | 3.9156 / 3.8491 ms | **0.40 / 0.39** |
+
+Option 4 (a lower zstd level for `EVNT`) was not needed. It would not have
+helped: zstd's decompression speed on this section is the same at every level
+(`zstd -b1` 2,020 MB/s, `zstd -b3` 2,039 MB/s on the 7.7 MB raw `EVNT`).
+
+### What the numbers showed
+
+- **Untuned, inflating `EVNT` alone took 4.1 ms**, nearly half the `.zevtc`
+  decode. It is 7.7 MB raw and inflates at about 2 GB/s whatever the level.
+  So the target needed parallel inflation (option 3); options 1 and 2 could
+  not reach it alone.
+- **Sparse columns (option 2) made decode slower.** They cut inflation from
+  4.1 to 3.3 ms, but expanding them back to dense columns cost more than that.
+  They were reverted, so the format has no sparse tag.
+- **Building rows from columns was the other big cost.** In isolation it took
+  1.9-5 ms against about 1.2 ms for the `.zevtc` path's 64-byte rows. Much of
+  that is first touch: the 7.7 MB `Vec<RawEvent>` is new memory on every
+  decode, and page faults are slow on this memory-loaded machine. Mapping row
+  ranges on scoped threads, each writing its own slice of the output, spreads
+  both the transposition and the faults, and that took the ratio from 0.60
+  to 0.39.
+- Where the final 3.85 ms goes, roughly: column inflation plus the
+  agent/skill/head sections about 1.5 ms, the shared repair + GUID pass about
+  0.8 ms (the `.zevtc` path runs the same pass), and the parallel row build
+  plus everything else about 1.5 ms.
+
+### Format changes (see `docs/AXLOG-FORMAT.md`)
+
+- New column type tag **14, zstd column**: inner tag, `raw_len`, one zstd
+  frame. Any fixed-width column may use it, and readers accept either form.
+  The total declared size is capped at 64× the table's bytes (floor 1 MiB) and
+  checked before anything is inflated.
+- The writer emits every `EVNT` column as tag 14 and stores `EVNT` with codec
+  0. Readers still decode the earlier layout (plain columns in a zstd
+  section). No existing tag or column name changed meaning.

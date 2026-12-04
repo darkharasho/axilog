@@ -13,5 +13,9 @@ pub mod tables;
 pub mod meta;
 pub mod file;
 
-pub use file::{from_evtc_bytes, read_axlog, read_meta, to_evtc_bytes, write_axlog, AxlogFile};
+pub use file::{
+    from_evtc_bytes, read_axlog, read_axlog_tables, read_meta, to_evtc_bytes, write_axlog,
+    AxlogFile, AxlogTables,
+};
 pub use meta::Meta;
+pub use tables::EventColumns;

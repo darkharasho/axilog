@@ -10,6 +10,7 @@
 //! The crc32c covers the stored (possibly compressed) bytes.
 
 use crate::error::FormatError;
+use std::borrow::Cow;
 
 pub const MAGIC: [u8; 8] = *b"AXLOG\0\r\n";
 pub const VERSION: (u16, u16) = (1, 0);
@@ -185,6 +186,12 @@ impl<'a> Container<'a> {
 
     /// Decode one section: verify its crc, then decompress. `Ok(None)` if absent.
     pub fn section(&self, id: SectionId) -> Result<Option<Vec<u8>>, FormatError> {
+        Ok(self.section_ref(id)?.map(Cow::into_owned))
+    }
+
+    /// Like [`section`](Self::section), but an uncompressed section is borrowed from the file
+    /// bytes instead of copied.
+    pub fn section_ref(&self, id: SectionId) -> Result<Option<Cow<'a, [u8]>>, FormatError> {
         let Some(e) = self.entries.iter().find(|e| e.id == id) else {
             return Ok(None);
         };
@@ -196,10 +203,10 @@ impl<'a> Container<'a> {
             return Err(FormatError::Checksum { section: name(id) });
         }
         let raw = match e.codec {
-            0 => stored.to_vec(),
-            1 => zstd::bulk::decompress(stored, e.raw_len as usize).map_err(|err| {
+            0 => Cow::Borrowed(stored),
+            1 => Cow::Owned(zstd::bulk::decompress(stored, e.raw_len as usize).map_err(|err| {
                 FormatError::Corrupt(format!("section {}: zstd: {err}", name(id)))
-            })?,
+            })?),
             c => {
                 return Err(FormatError::Corrupt(format!(
                     "section {}: unknown codec {c}",

@@ -16,6 +16,21 @@ output, all suites passing).
      `## vX.Y.Z — YYYY-MM-DD` before the tag is pushed. -->
 ## Unreleased
 
+### Added
+- **`.axlog` input.** axilog reads `.axlog`, its own columnar combat log
+  format (`crates/axlog-format`, byte-level reference in
+  `docs/AXLOG-FORMAT.md`), anywhere it reads `.zevtc`. The magic bytes decide
+  the format, not the file extension. An `.axlog` decodes to the same events
+  as the `.zevtc` it came from, so the native report and ei-json are
+  byte-identical apart from the field below. Decoding the committed fixture
+  takes about 0.4× as long as decoding the `.zevtc`, and the file is about
+  15% smaller (`docs/BENCHMARKS.md`).
+- **`axilog convert <input> [output]`** writes a `.zevtc`/`.evtc` log as
+  `.axlog`. The conversion is lossless: the EVTC bytes render back exactly,
+  including agent-name junk bytes and any trailing partial event.
+- **`axilog.input_format`** in the native report: `"axlog"` when the input
+  was an `.axlog`, absent for `.zevtc`/`.evtc`. Additive.
+
 ### Changed
 - **`generation::run_sim` is public.** Callers outside the crate can now run
   Regeneration through `HealingLogic`, as `simulate_boon_generation_ms`

@@ -87,14 +87,15 @@ pub fn decode_raw_with_meta(
     bytes: &[u8],
 ) -> Result<(RawLog, Option<axlog_format::Meta>), EvtcError> {
     if axlog_format::is_axlog(bytes) {
-        let f = axlog_format::read_axlog(bytes).map_err(|e| EvtcError::Axlog(e.to_string()))?;
-        let (header, agents, skills, mut events) = super::axlog_input::raw_from_axlog(&f);
+        let ax = |e: axlog_format::FormatError| EvtcError::Axlog(e.to_string());
+        let t = axlog_format::read_axlog_tables(bytes).map_err(ax)?;
+        let (header, agents, skills, mut events) = super::axlog_input::raw_from_axlog(&t);
         if header.revision != 1 {
             return Err(EvtcError::UnsupportedRevision(header.revision));
         }
         super::repair::repair_orphaned_agents(&agents, &mut events);
         let guid_map = decode_guid_mappings(&events);
-        return Ok((RawLog { header, agents, skills, events, guid_map }, Some(f.meta)));
+        return Ok((RawLog { header, agents, skills, events, guid_map }, Some(t.meta)));
     }
     let data = inflate_zevtc(bytes)?;
     let header = decode_header(&data)?;

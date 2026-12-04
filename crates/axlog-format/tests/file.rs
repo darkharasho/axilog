@@ -1,7 +1,7 @@
 use axlog_format::evtc::{render_evtc, Evtc, EvtcAgent, EvtcEvent, EvtcHeader, EvtcSkill};
 use axlog_format::{
-    from_evtc_bytes, read_axlog, read_meta, to_evtc_bytes, write_axlog, AxlogFile, FormatError,
-    Meta, Section,
+    from_evtc_bytes, read_axlog, read_axlog_tables, read_meta, to_evtc_bytes, write_axlog,
+    AxlogFile, FormatError, Meta, Section,
 };
 
 fn synthetic_evtc() -> Vec<u8> {
@@ -71,6 +71,20 @@ fn evtc_bytes_round_trip() {
     let back = read_axlog(&write_axlog(&f)).unwrap();
     assert_eq!(back.meta, meta());
     assert_eq!(to_evtc_bytes(&back), b);
+}
+
+#[test]
+fn tables_match_whole_file_read() {
+    let f = from_evtc_bytes(&synthetic_evtc(), meta()).unwrap();
+    let bytes = write_axlog(&f);
+    let t = read_axlog_tables(&bytes).unwrap();
+    assert_eq!(t.meta, f.meta);
+    assert_eq!(t.header, f.evtc.header);
+    assert_eq!(t.agents, f.evtc.agents);
+    assert_eq!(t.skills, f.evtc.skills);
+    assert_eq!(t.trailing, f.evtc.trailing);
+    assert_eq!(t.events.to_vec(), f.evtc.events);
+    assert_eq!(t.events.map(|e| e.time), f.evtc.events.iter().map(|e| e.time).collect::<Vec<_>>());
 }
 
 #[test]

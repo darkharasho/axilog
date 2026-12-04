@@ -1,8 +1,9 @@
 //! Columnar encodings of the EVTC agent, skill and event tables, plus the header.
 
-use crate::columns::{ColumnReader, ColumnWriter};
+use crate::columns::{ColumnReader, ColumnWriter, Scalar};
 use crate::error::FormatError;
 use crate::evtc::{EvtcAgent, EvtcEvent, EvtcHeader, EvtcSkill};
+use std::borrow::Cow;
 
 pub fn encode_head(h: &EvtcHeader, trailing: &[u8]) -> Vec<u8> {
     let mut w = ColumnWriter::new(1);
@@ -91,8 +92,20 @@ pub fn decode_skills(b: &[u8]) -> Result<Vec<EvtcSkill>, FormatError> {
     Ok((0..r.rows()).map(|i| EvtcSkill { id: id[i], name: name[i] }).collect())
 }
 
+/// `EventColumns::map` uses at most this many threads, and only when each gets at least
+/// `MIN_ROWS_PER_THREAD` rows.
+const MAX_MAP_THREADS: usize = 8;
+const MIN_ROWS_PER_THREAD: usize = 16 * 1024;
+
+/// zstd level for the per-column frames of `EVNT`; the same level as the container sections.
+const EVNT_ZSTD_LEVEL: i32 = 3;
+
+/// Encode the event table. Every column is its own zstd frame
+/// ([`TAG_ZSTD`](crate::columns::TAG_ZSTD)), so the `EVNT` section is stored uncompressed and a
+/// reader decompresses the columns in parallel.
 pub fn encode_events(e: &[EvtcEvent]) -> Vec<u8> {
     let mut w = ColumnWriter::new(e.len());
+    w.zstd_columns(EVNT_ZSTD_LEVEL);
     let mut prev = 0u64;
     w.scalars(
         "time",
@@ -129,64 +142,274 @@ pub fn encode_events(e: &[EvtcEvent]) -> Vec<u8> {
 }
 
 pub fn decode_events(b: &[u8]) -> Result<Vec<EvtcEvent>, FormatError> {
-    let r = ColumnReader::parse(b)?;
-    let mut time = r.scalars::<u64>("time")?;
-    let mut acc = 0u64;
-    for t in &mut time {
-        acc = acc.wrapping_add(*t);
-        *t = acc;
-    }
-    let src_agent = r.scalars::<u64>("src_agent")?;
-    let dst_agent = r.scalars::<u64>("dst_agent")?;
-    let value = r.scalars::<i32>("value")?;
-    let buff_dmg = r.scalars::<i32>("buff_dmg")?;
-    let overstack = r.scalars::<u32>("overstack")?;
-    let skillid = r.scalars::<u32>("skillid")?;
-    let src_instid = r.scalars::<u16>("src_instid")?;
-    let dst_instid = r.scalars::<u16>("dst_instid")?;
-    let src_master_instid = r.scalars::<u16>("src_master_instid")?;
-    let dst_master_instid = r.scalars::<u16>("dst_master_instid")?;
-    let iff = r.scalars::<u8>("iff")?;
-    let buff = r.scalars::<u8>("buff")?;
-    let result = r.scalars::<u8>("result")?;
-    let is_activation = r.scalars::<u8>("is_activation")?;
-    let is_buffremove = r.scalars::<u8>("is_buffremove")?;
-    let is_ninety = r.scalars::<u8>("is_ninety")?;
-    let is_fifty = r.scalars::<u8>("is_fifty")?;
-    let is_moving = r.scalars::<u8>("is_moving")?;
-    let is_statechange = r.scalars::<u8>("is_statechange")?;
-    let is_flanking = r.scalars::<u8>("is_flanking")?;
-    let is_shields = r.scalars::<u8>("is_shields")?;
-    let is_offcycle = r.scalars::<u8>("is_offcycle")?;
-    let pad = r.scalars::<u32>("pad")?;
-    Ok((0..r.rows())
-        .map(|i| EvtcEvent {
-            time: time[i],
-            src_agent: src_agent[i],
-            dst_agent: dst_agent[i],
-            value: value[i],
-            buff_dmg: buff_dmg[i],
-            overstack: overstack[i],
-            skillid: skillid[i],
-            src_instid: src_instid[i],
-            dst_instid: dst_instid[i],
-            src_master_instid: src_master_instid[i],
-            dst_master_instid: dst_master_instid[i],
-            iff: iff[i],
-            buff: buff[i],
-            result: result[i],
-            is_activation: is_activation[i],
-            is_buffremove: is_buffremove[i],
-            is_ninety: is_ninety[i],
-            is_fifty: is_fifty[i],
-            is_moving: is_moving[i],
-            is_statechange: is_statechange[i],
-            is_flanking: is_flanking[i],
-            is_shields: is_shields[i],
-            is_offcycle: is_offcycle[i],
-            pad: pad[i],
+    Ok(EventColumns::parse(b)?.to_vec())
+}
+
+/// The `EVNT` section's columns, checked but not yet turned into rows. Plain columns are
+/// borrowed from the section bytes; [`TAG_ZSTD`](crate::columns::TAG_ZSTD) ones are
+/// decompressed, in parallel. Lets a caller build its own row type in one pass instead of
+/// going through `Vec<EvtcEvent>` first.
+pub struct EventColumns<'a> {
+    rows: usize,
+    time: Cow<'a, [u8]>,
+    src_agent: Cow<'a, [u8]>,
+    dst_agent: Cow<'a, [u8]>,
+    value: Cow<'a, [u8]>,
+    buff_dmg: Cow<'a, [u8]>,
+    overstack: Cow<'a, [u8]>,
+    skillid: Cow<'a, [u8]>,
+    src_instid: Cow<'a, [u8]>,
+    dst_instid: Cow<'a, [u8]>,
+    src_master_instid: Cow<'a, [u8]>,
+    dst_master_instid: Cow<'a, [u8]>,
+    iff: Cow<'a, [u8]>,
+    buff: Cow<'a, [u8]>,
+    result: Cow<'a, [u8]>,
+    is_activation: Cow<'a, [u8]>,
+    is_buffremove: Cow<'a, [u8]>,
+    is_ninety: Cow<'a, [u8]>,
+    is_fifty: Cow<'a, [u8]>,
+    is_moving: Cow<'a, [u8]>,
+    is_statechange: Cow<'a, [u8]>,
+    is_flanking: Cow<'a, [u8]>,
+    is_shields: Cow<'a, [u8]>,
+    is_offcycle: Cow<'a, [u8]>,
+    pad: Cow<'a, [u8]>,
+}
+
+impl<'a> EventColumns<'a> {
+    /// Parse and check an encoded `EVNT` section. Every required column must be present with
+    /// its expected type tag; unknown columns are ignored.
+    pub fn parse(b: &'a [u8]) -> Result<Self, FormatError> {
+        let r = ColumnReader::parse(b)?;
+        const U8: u8 = <u8 as Scalar>::TAG;
+        const U16: u8 = <u16 as Scalar>::TAG;
+        const U32: u8 = <u32 as Scalar>::TAG;
+        const U64: u8 = <u64 as Scalar>::TAG;
+        const I32: u8 = <i32 as Scalar>::TAG;
+        let cols = r.plain_many(&[
+            ("time", U64),
+            ("src_agent", U64),
+            ("dst_agent", U64),
+            ("value", I32),
+            ("buff_dmg", I32),
+            ("overstack", U32),
+            ("skillid", U32),
+            ("src_instid", U16),
+            ("dst_instid", U16),
+            ("src_master_instid", U16),
+            ("dst_master_instid", U16),
+            ("iff", U8),
+            ("buff", U8),
+            ("result", U8),
+            ("is_activation", U8),
+            ("is_buffremove", U8),
+            ("is_ninety", U8),
+            ("is_fifty", U8),
+            ("is_moving", U8),
+            ("is_statechange", U8),
+            ("is_flanking", U8),
+            ("is_shields", U8),
+            ("is_offcycle", U8),
+            ("pad", U32),
+        ])?;
+        let mut c = cols.into_iter();
+        let mut next = || c.next().expect("one column per name");
+        Ok(Self {
+            rows: r.rows(),
+            time: next(),
+            src_agent: next(),
+            dst_agent: next(),
+            value: next(),
+            buff_dmg: next(),
+            overstack: next(),
+            skillid: next(),
+            src_instid: next(),
+            dst_instid: next(),
+            src_master_instid: next(),
+            dst_master_instid: next(),
+            iff: next(),
+            buff: next(),
+            result: next(),
+            is_activation: next(),
+            is_buffremove: next(),
+            is_ninety: next(),
+            is_fifty: next(),
+            is_moving: next(),
+            is_statechange: next(),
+            is_flanking: next(),
+            is_shields: next(),
+            is_offcycle: next(),
+            pad: next(),
         })
-        .collect())
+    }
+
+    /// Number of events.
+    pub fn len(&self) -> usize {
+        self.rows
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rows == 0
+    }
+
+    /// Call `f` with every event in order, `time` un-delta'd, in one pass over the columns.
+    /// The event is built on the stack, so mapping it into another row type in `f` is the
+    /// only copy.
+    pub fn for_each(&self, f: impl FnMut(&EvtcEvent)) {
+        self.for_range(0, self.rows, 0, f);
+    }
+
+    /// Map every event to an `R`, in order, in one pass. Large tables are split into row
+    /// ranges mapped on scoped threads, each writing its own part of the output, so the
+    /// output's first-touch cost is spread over the threads too.
+    pub fn map<R: Send>(&self, f: impl Fn(&EvtcEvent) -> R + Sync) -> Vec<R> {
+        let n = self.rows;
+        let threads = std::thread::available_parallelism()
+            .map_or(1, |t| t.get())
+            .min(MAX_MAP_THREADS)
+            .min(n / MIN_ROWS_PER_THREAD);
+        let mut out = Vec::with_capacity(n);
+        if threads <= 1 {
+            self.for_each(|e| out.push(f(e)));
+            return out;
+        }
+        let per = n.div_ceil(threads);
+        let f = &f;
+        std::thread::scope(|s| {
+            for (k, slots) in out.spare_capacity_mut()[..n].chunks_mut(per).enumerate() {
+                s.spawn(move || {
+                    let start = k * per;
+                    let end = start + slots.len();
+                    let mut slots = slots.iter_mut();
+                    self.for_range(start, end, self.time_before(start), |e| {
+                        slots.next().expect("one slot per row").write(f(e));
+                    });
+                });
+            }
+        });
+        // SAFETY: the chunks cover `out`'s first `n` spare slots, the scope joined every
+        // thread (a panic in one propagates before this line), and each thread wrote every
+        // slot of its chunk: `for_range` visits exactly `end - start` rows.
+        unsafe { out.set_len(n) };
+        out
+    }
+
+    /// The absolute `time` of the row before `start` (0 for the first row).
+    fn time_before(&self, start: usize) -> u64 {
+        self.time[..start * 8].chunks_exact(8).fold(0u64, |acc, c| {
+            acc.wrapping_add(u64::from_le_bytes(c.try_into().unwrap()))
+        })
+    }
+
+    /// Visit rows `start..end`; `acc` is the absolute time of the row before `start`.
+    fn for_range(&self, start: usize, end: usize, mut acc: u64, mut f: impl FnMut(&EvtcEvent)) {
+        let n = self.rows;
+        debug_assert!(start <= end && end <= n);
+        // Exact-length slices (every column was checked to hold `n` elements) help the
+        // compiler drop per-field bounds checks; this indexed loop measured fastest.
+        let time = &self.time[..n * 8];
+        let src_agent = &self.src_agent[..n * 8];
+        let dst_agent = &self.dst_agent[..n * 8];
+        let value = &self.value[..n * 4];
+        let buff_dmg = &self.buff_dmg[..n * 4];
+        let overstack = &self.overstack[..n * 4];
+        let skillid = &self.skillid[..n * 4];
+        let pad = &self.pad[..n * 4];
+        let src_instid = &self.src_instid[..n * 2];
+        let dst_instid = &self.dst_instid[..n * 2];
+        let src_master_instid = &self.src_master_instid[..n * 2];
+        let dst_master_instid = &self.dst_master_instid[..n * 2];
+        let iff = &self.iff[..n];
+        let buff = &self.buff[..n];
+        let result = &self.result[..n];
+        let is_activation = &self.is_activation[..n];
+        let is_buffremove = &self.is_buffremove[..n];
+        let is_ninety = &self.is_ninety[..n];
+        let is_fifty = &self.is_fifty[..n];
+        let is_moving = &self.is_moving[..n];
+        let is_statechange = &self.is_statechange[..n];
+        let is_flanking = &self.is_flanking[..n];
+        let is_shields = &self.is_shields[..n];
+        let is_offcycle = &self.is_offcycle[..n];
+        for i in start..end {
+            acc = acc.wrapping_add(at::<u64>(time, i));
+            f(&EvtcEvent {
+                time: acc,
+                src_agent: at(src_agent, i),
+                dst_agent: at(dst_agent, i),
+                value: at(value, i),
+                buff_dmg: at(buff_dmg, i),
+                overstack: at(overstack, i),
+                skillid: at(skillid, i),
+                src_instid: at(src_instid, i),
+                dst_instid: at(dst_instid, i),
+                src_master_instid: at(src_master_instid, i),
+                dst_master_instid: at(dst_master_instid, i),
+                iff: iff[i],
+                buff: buff[i],
+                result: result[i],
+                is_activation: is_activation[i],
+                is_buffremove: is_buffremove[i],
+                is_ninety: is_ninety[i],
+                is_fifty: is_fifty[i],
+                is_moving: is_moving[i],
+                is_statechange: is_statechange[i],
+                is_flanking: is_flanking[i],
+                is_shields: is_shields[i],
+                is_offcycle: is_offcycle[i],
+                pad: at(pad, i),
+            });
+        }
+    }
+
+    /// All events as `EvtcEvent` rows.
+    pub fn to_vec(&self) -> Vec<EvtcEvent> {
+        let mut out = Vec::with_capacity(self.rows);
+        self.for_each(|e| out.push(e.clone()));
+        out
+    }
+
+    /// Detach from the bytes the columns were parsed from. Decompressed columns move; plain
+    /// (borrowed) ones are copied.
+    pub fn into_owned(self) -> EventColumns<'static> {
+        fn o(c: Cow<'_, [u8]>) -> Cow<'static, [u8]> {
+            Cow::Owned(c.into_owned())
+        }
+        EventColumns {
+            rows: self.rows,
+            time: o(self.time),
+            src_agent: o(self.src_agent),
+            dst_agent: o(self.dst_agent),
+            value: o(self.value),
+            buff_dmg: o(self.buff_dmg),
+            overstack: o(self.overstack),
+            skillid: o(self.skillid),
+            src_instid: o(self.src_instid),
+            dst_instid: o(self.dst_instid),
+            src_master_instid: o(self.src_master_instid),
+            dst_master_instid: o(self.dst_master_instid),
+            iff: o(self.iff),
+            buff: o(self.buff),
+            result: o(self.result),
+            is_activation: o(self.is_activation),
+            is_buffremove: o(self.is_buffremove),
+            is_ninety: o(self.is_ninety),
+            is_fifty: o(self.is_fifty),
+            is_moving: o(self.is_moving),
+            is_statechange: o(self.is_statechange),
+            is_flanking: o(self.is_flanking),
+            is_shields: o(self.is_shields),
+            is_offcycle: o(self.is_offcycle),
+            pad: o(self.pad),
+        }
+    }
+}
+
+/// Element `i` of a little-endian scalar column.
+#[inline(always)]
+fn at<T: Scalar>(col: &[u8], i: usize) -> T {
+    T::get(&col[i * T::WIDTH..i * T::WIDTH + T::WIDTH])
 }
 
 #[cfg(test)]
@@ -261,6 +484,59 @@ mod tests {
         assert!(ev.windows(2).any(|w| w[1].time < w[0].time));
         assert_eq!(decode_events(&encode_events(&ev)).unwrap(), ev);
         assert_eq!(decode_events(&encode_events(&[])).unwrap(), vec![]);
+    }
+
+    #[test]
+    fn event_columns_map_matches_serial() {
+        // Enough rows for `map` to split across threads; wrapping times cross the splits.
+        let ev = events(100_000);
+        let b = encode_events(&ev);
+        let cols = EventColumns::parse(&b).unwrap();
+        assert_eq!(cols.len(), ev.len());
+        assert_eq!(cols.map(|e| e.clone()), ev);
+        assert_eq!(cols.to_vec(), ev);
+        let empty = encode_events(&[]);
+        assert!(EventColumns::parse(&empty).unwrap().map(|e| e.time).is_empty());
+    }
+
+    #[test]
+    fn plain_event_columns_still_read() {
+        // The layout before per-column zstd: plain columns, compressed as a whole section.
+        let ev = events(500);
+        let mut w = ColumnWriter::new(ev.len());
+        let mut prev = 0u64;
+        w.scalars(
+            "time",
+            ev.iter().map(|x| {
+                let d = x.time.wrapping_sub(prev);
+                prev = x.time;
+                d
+            }),
+        );
+        w.scalars("src_agent", ev.iter().map(|x| x.src_agent));
+        w.scalars("dst_agent", ev.iter().map(|x| x.dst_agent));
+        w.scalars("value", ev.iter().map(|x| x.value));
+        w.scalars("buff_dmg", ev.iter().map(|x| x.buff_dmg));
+        w.scalars("overstack", ev.iter().map(|x| x.overstack));
+        w.scalars("skillid", ev.iter().map(|x| x.skillid));
+        w.scalars("src_instid", ev.iter().map(|x| x.src_instid));
+        w.scalars("dst_instid", ev.iter().map(|x| x.dst_instid));
+        w.scalars("src_master_instid", ev.iter().map(|x| x.src_master_instid));
+        w.scalars("dst_master_instid", ev.iter().map(|x| x.dst_master_instid));
+        w.scalars("iff", ev.iter().map(|x| x.iff));
+        w.scalars("buff", ev.iter().map(|x| x.buff));
+        w.scalars("result", ev.iter().map(|x| x.result));
+        w.scalars("is_activation", ev.iter().map(|x| x.is_activation));
+        w.scalars("is_buffremove", ev.iter().map(|x| x.is_buffremove));
+        w.scalars("is_ninety", ev.iter().map(|x| x.is_ninety));
+        w.scalars("is_fifty", ev.iter().map(|x| x.is_fifty));
+        w.scalars("is_moving", ev.iter().map(|x| x.is_moving));
+        w.scalars("is_statechange", ev.iter().map(|x| x.is_statechange));
+        w.scalars("is_flanking", ev.iter().map(|x| x.is_flanking));
+        w.scalars("is_shields", ev.iter().map(|x| x.is_shields));
+        w.scalars("is_offcycle", ev.iter().map(|x| x.is_offcycle));
+        w.scalars("pad", ev.iter().map(|x| x.pad));
+        assert_eq!(decode_events(&w.finish()).unwrap(), ev);
     }
 
     #[test]
