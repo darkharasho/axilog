@@ -75,7 +75,7 @@ fn projection_keeps_the_envelope_and_only_the_selected_blocks() {
 fn projection_with_no_paths_is_the_envelope_alone() {
     let (r, v) = full(&ParseOpts::default());
     let out = project(&r, &[]).unwrap();
-    assert!(out.get("blocks").is_none());
+    assert_eq!(out["blocks"], serde_json::json!({}), "blocks stays an object");
     assert_eq!(out["entities"], v["entities"]);
 }
 

@@ -531,7 +531,7 @@ pub fn analyze_with_registry(
     let (agent_team, recorded_by) = crate::wvw::resolve_teams(raw);
     let friendly_team = recorded_by.and_then(|addr| agent_team.get(&addr).copied());
     for (owner, (total, per)) in
-        damage::accumulate_pet_credit_with_registry(raw, &registry, &squad, friendly_team, &agent_team)
+        damage::accumulate_pet_credit_with_registry(raw, registry, &squad, friendly_team, &agent_team)
     {
         let entry = dmg.entry(owner).or_default();
         entry.0 += total;
@@ -682,23 +682,23 @@ pub fn analyze_with_registry(
             dps: total as f64 / secs, damage_taken: taken,
             per_enemy: per.into_iter().collect(), ..Default::default() }
     }).collect();
-    downs::apply_with_registry(&mut players, enc, raw, &registry, &squad, &enemies, &addr_to_rep);
-    cc::apply_cc_with_registry(&mut players, raw, &registry, &squad, &enemies, &addr_to_rep, &enemy_addr_to_rep);
-    support::apply_with_registry(&mut players, raw, enc, &enemies, &addr_to_rep, &registry);
+    downs::apply_with_registry(&mut players, enc, raw, registry, &squad, &enemies, &addr_to_rep);
+    cc::apply_cc_with_registry(&mut players, raw, registry, &squad, &enemies, &addr_to_rep, &enemy_addr_to_rep);
+    support::apply_with_registry(&mut players, raw, enc, &enemies, &addr_to_rep, registry);
     // The in-game arcdps meter's own cleanse/strip methodology, as a pair of
     // counters alongside (never folded into) `support`'s EI-calibrated ones
     // -- see `arcdps_parity`'s module doc for the transcribed reference code
     // and the EI-vs-arcdps divergence table.
-    arcdps_parity::apply(&mut players, raw, &addr_to_rep, &registry);
+    arcdps_parity::apply(&mut players, raw, &addr_to_rep, registry);
     // M11 Task 2: the arcdps-methodology contribution family
     // (downs_contribution/downed_by) -- see `contribution`'s module doc.
-    contribution::apply_with_registry(&mut players, raw, &registry, enc, &squad, &enemies, &addr_to_rep, &enemy_addr_to_rep);
+    contribution::apply_with_registry(&mut players, raw, registry, enc, &squad, &enemies, &addr_to_rep, &enemy_addr_to_rep);
     // M10 Task 1: cheap (a handful of linear scans over `raw.events`), so
     // computed unconditionally like every other pass above -- returns
     // whether the extension was present at all (see `Metrics::
     // healing_extension`'s doc comment for why that matters beyond just
     // "were all totals zero").
-    let healing_extension = healing::apply_with_registry(&mut players, raw, &registry, &squad, &addr_to_rep)
+    let healing_extension = healing::apply_with_registry(&mut players, raw, registry, &squad, &addr_to_rep)
         .then(|| ext_healing::healing_registration(raw))
         .flatten();
     // M12 Task 1: per-skill damage distribution -- a grouped refinement of
@@ -706,7 +706,7 @@ pub fn analyze_with_registry(
     // predicate + `InstidRegistry` pet-fold, just also keyed by `skillid`),
     // not an independent computation -- see `skill_damage`'s module doc.
     let skill_damage_by_rep =
-        skill_damage::build_with_registry(raw, &registry, &squad, &enemies, &addr_to_rep, &enemy_addr_to_rep, friendly_team, &agent_team);
+        skill_damage::build_with_registry(raw, registry, &squad, &enemies, &addr_to_rep, &enemy_addr_to_rep, friendly_team, &agent_team);
     for p in &mut players {
         if let Some(sd) = skill_damage_by_rep.get(&p.agent_addr) {
             p.skill_damage = sd.clone();
@@ -716,7 +716,7 @@ pub fn analyze_with_registry(
     // grouped/bucketed refinement of the same predicate family (see
     // `timeseries`'s module doc), not an independent computation.
     let timeseries_by_rep = timeseries::build_with_registry(
-        enc, raw, &registry, &squad, &enemies, &addr_to_rep, &enemy_addr_to_rep, friendly_team,
+        enc, raw, registry, &squad, &enemies, &addr_to_rep, &enemy_addr_to_rep, friendly_team,
         &agent_team,
     );
     for p in &mut players {
@@ -737,7 +737,7 @@ pub fn analyze_with_registry(
     // (see `defenses`'s module doc). No `enemies` set needed: unlike
     // `hit_stats`, this is scoped to ANY source hitting a squad player, same
     // as `damage::accumulate_damage_taken`.
-    let defenses_by_rep = defenses::build_with_registry(raw, &registry, &squad, &addr_to_rep);
+    let defenses_by_rep = defenses::build_with_registry(raw, registry, &squad, &addr_to_rep);
     for p in &mut players {
         if let Some(d) = defenses_by_rep.get(&p.agent_addr) {
             p.defenses = *d;
@@ -747,7 +747,7 @@ pub fn analyze_with_registry(
     // pass over the same `squad -> enemies` event family, reusing
     // `hit_stats::classify` (see `per_target`'s module doc).
     let per_target_stats =
-        per_target::build(raw, &registry, &squad, &enemies, &addr_to_rep, &enemy_addr_to_rep);
+        per_target::build(raw, registry, &squad, &enemies, &addr_to_rep, &enemy_addr_to_rep);
     let player_idx: BTreeMap<u64, usize> =
         players.iter().enumerate().map(|(i, p)| (p.agent_addr, i)).collect();
     for ((src, dst), stats) in per_target_stats {
@@ -778,7 +778,7 @@ pub fn analyze_with_registry(
             p.rotation = r.clone();
         }
     }
-    let timeline = cc::timeline_with_registry(enc, raw, &registry, &squad, &enemies);
+    let timeline = cc::timeline_with_registry(enc, raw, registry, &squad, &enemies);
     // Computed last, after every other pass, per the Task 1 brief -- does
     // not read or alter `players`/`timeline` above.
     // MPERF Task 3: the ONE boon extraction for this whole analysis.
@@ -794,7 +794,7 @@ pub fn analyze_with_registry(
     // `buffs::generation`'s module doc for why that independence matters),
     // they just stop recomputing bit-identical input. See
     // `buffs::BoonInputs`'s doc comment.
-    let boon_inputs = buffs::extract_boon_inputs_with_registry(raw, &registry);
+    let boon_inputs = buffs::extract_boon_inputs_with_registry(raw, registry);
     let boons = buffs::simulate_boons_with_inputs(raw, &boon_inputs, enc);
     // M3 Task 2: reduce each timeline to a `BoonUptime` over the same
     // absolute window `simulate_boons` itself ticks against (see

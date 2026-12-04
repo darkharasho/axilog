@@ -10,7 +10,9 @@
 //! consumer whether an absent block was not computed or empty, so a
 //! projection without it would reintroduce exactly that ambiguity; and
 //! `warnings` is small and is the only place a degraded parse says so.
-//! Everything under `blocks` is dropped unless a path selects it.
+//! Everything under `blocks` is dropped unless a path selects it; `blocks`
+//! itself is always present, as an empty object if nothing under it was
+//! selected.
 //!
 //! # Which paths are valid
 //!
@@ -246,6 +248,9 @@ pub fn project(report: &v1::ReportV1, paths: &[String]) -> Result<Value, Box<dyn
         out.insert("warnings".into(), serde_json::to_value(warnings)?);
     }
     if paths.is_empty() {
+        // `blocks` stays an (empty) object rather than going missing, so
+        // `doc.blocks.<name>` reads `undefined` instead of throwing.
+        out.insert("blocks".into(), Value::Object(Map::new()));
         return Ok(Value::Object(out));
     }
     // Every remaining path starts with `blocks` (the only top-level key
