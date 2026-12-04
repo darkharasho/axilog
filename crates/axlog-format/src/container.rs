@@ -155,6 +155,12 @@ pub fn read_container(bytes: &[u8]) -> Result<Container<'_>, FormatError> {
                 name(id)
             )));
         }
+        if entries.iter().any(|x: &Entry| x.id == id) {
+            return Err(FormatError::Corrupt(format!(
+                "duplicate section id {}",
+                name(id)
+            )));
+        }
         entries.push(Entry {
             id,
             codec: e[4],
@@ -317,6 +323,18 @@ mod tests {
             read_container(&f).unwrap_err(),
             FormatError::Corrupt(_)
         ));
+    }
+
+    #[test]
+    fn duplicate_section_ids_are_corrupt() {
+        let f = write_container(&[
+            (*b"VIEW", Codec::None, b"one"),
+            (*b"VIEW", Codec::None, b"two"),
+        ]);
+        match read_container(&f).unwrap_err() {
+            FormatError::Corrupt(m) => assert!(m.contains("VIEW"), "{m}"),
+            e => panic!("{e:?}"),
+        }
     }
 
     #[test]

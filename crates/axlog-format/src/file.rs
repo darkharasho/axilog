@@ -40,9 +40,15 @@ pub fn to_evtc_bytes(f: &AxlogFile) -> Vec<u8> {
 /// `extra`; every section is zstd-compressed.
 ///
 /// # Panics
-/// If an `extra` section uses one of the five reserved ids. That is a programmer error.
+/// If an `extra` section uses one of the five reserved ids, or two `extra` sections share an
+/// id. Both are programmer errors; section ids are unique within a file.
 pub fn write_axlog(f: &AxlogFile) -> Vec<u8> {
-    for s in &f.extra {
+    for (i, s) in f.extra.iter().enumerate() {
+        assert!(
+            !f.extra[..i].iter().any(|o| o.id == s.id),
+            "duplicate extra section id {}",
+            String::from_utf8_lossy(&s.id)
+        );
         assert!(
             !RESERVED.contains(&s.id),
             "extra section id {} is reserved",

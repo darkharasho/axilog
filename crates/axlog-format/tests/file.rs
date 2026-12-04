@@ -146,3 +146,12 @@ fn reserved_extra_id_panics() {
     f.extra.push(Section { id: *b"EVNT", data: vec![] });
     let _ = write_axlog(&f);
 }
+
+#[test]
+#[should_panic(expected = "duplicate")]
+fn duplicate_extra_ids_panic() {
+    let mut f: AxlogFile = from_evtc_bytes(&synthetic_evtc(), meta()).unwrap();
+    f.extra.push(Section { id: *b"VIEW", data: vec![1] });
+    f.extra.push(Section { id: *b"VIEW", data: vec![2] });
+    let _ = write_axlog(&f);
+}

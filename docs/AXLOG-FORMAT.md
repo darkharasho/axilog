@@ -39,6 +39,8 @@ Order as written: `META`, `HEAD`, `AGNT`, `SKIL`, `EVNT`, then any extra section
 | `EVNT` | column table | Event table. |
 
 `HEAD`, `AGNT`, `SKIL` and `EVNT` are required; a missing one is an error naming it.
+Section ids are unique within a file; a duplicate id makes the file corrupt (`read_container`
+returns `Corrupt` naming it) and `write_axlog` panics on duplicate extras.
 Other section ids (`VIEW`, the stage 2 and stage 4 fact sections) are carried through as
 opaque bytes by `read_axlog` and `write_axlog`.
 
