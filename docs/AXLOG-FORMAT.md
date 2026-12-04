@@ -1,6 +1,6 @@
-# `.axlog` format reference (v1.1)
+# `.axlog` format reference (v1.2)
 
-This is the contract for `.axlog` 1.1. A writer or reader built from this document alone must
+This is the contract for `.axlog` 1.2. A writer or reader built from this document alone must
 interoperate with `axlog-format`: files it writes must read here, and files written here must
 read there. Design rationale is in `docs/superpowers/specs/2026-12-03-axlog-format-design.md`.
 
@@ -320,7 +320,7 @@ Rendering the four tables back as EVTC (header, agent count and agents, skill co
 ## Versioning
 
 - 1.1 added `RSLT`.
-- `SQAD` was added as an optional section; readers that predate it skip it.
+- 1.2 added `SQAD`; readers that predate it skip it.
 - Adding a section, a column, a column type tag, a `META` key, or a codec for sections that
   readers can skip is a minor version bump. A reader with a lower minor version still reads the
   file, skipping what it does not know.
@@ -344,12 +344,12 @@ Not part of the format; recorded so files from this crate are predictable.
   `write_axlog` writes them back unchanged with that codec. Sections stored with a codec this
   crate does not know are dropped. Unknown columns inside `HEAD`, `AGNT`, `SKIL` and `EVNT`,
   unknown `META` keys and the header's minor version and flags are not kept: a
-  `read_axlog` -> `write_axlog` round trip drops them and writes version 1.1. Only unknown
+  `read_axlog` -> `write_axlog` round trip drops them and writes version 1.2. Only unknown
   sections are carried through.
 - `add_section(axlog, section)` appends one section to an existing file. It copies every
   existing section's stored bytes, codec and checksum unchanged (nothing is recompressed, and
   damage in an existing section stays detectable), compresses the new section per its codec,
-  and writes version 1.1. It returns an error for a reserved or duplicate id, or when the result
+  and writes version 1.2. It returns an error for a reserved or duplicate id, or when the result
   would be refused by the size rules above. `AxlogFile::extra` and `write_axlog` carry
   `RSLT` like any unknown section, so a caller that changes the events must remove it.
 - `read_axlog` and `read_axlog_tables` also read `EVNT` stored as plain columns in a codec-1

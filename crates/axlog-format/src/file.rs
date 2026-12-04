@@ -93,7 +93,7 @@ pub fn write_axlog(f: &AxlogFile) -> Result<Vec<u8>, FormatError> {
 }
 
 /// Append `s` to an existing `.axlog` file, copying every section it already has byte for byte
-/// (stored bytes, codec and crc unchanged, no recompression) and writing format version 1.1.
+/// (stored bytes, codec and crc unchanged, no recompression) and writing format version 1.2.
 ///
 /// # Errors
 /// [`FormatError::Write`] if `s.id` is reserved or already present, or the result would be
@@ -242,7 +242,7 @@ fn read_tables(c: &Container<'_>) -> Result<AxlogTables, FormatError> {
 /// Decode a whole `.axlog` file. Unknown sections are kept in [`AxlogFile::extra`] with their
 /// codec, except sections stored with a codec this version does not know, which are dropped.
 /// Unknown columns inside the known tables are not kept, so a `read_axlog` -> [`write_axlog`]
-/// round trip drops them and writes version 1.1.
+/// round trip drops them and writes version 1.2.
 pub fn read_axlog(bytes: &[u8]) -> Result<AxlogFile, FormatError> {
     let c = read_container(bytes)?;
     let t = read_tables(&c)?;
