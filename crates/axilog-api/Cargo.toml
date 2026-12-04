@@ -8,8 +8,9 @@ license.workspace = true
 [dependencies]
 axilog-core = { path = "../axilog-core" }
 axilog-schema = { path = "../axilog-schema" }
+serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
 axlog-format = { path = "../axlog-format" }
 axilog-ei = { path = "../axilog-ei" }

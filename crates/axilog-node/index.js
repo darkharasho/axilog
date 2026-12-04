@@ -701,6 +701,10 @@ if (!nativeBinding) {
 
 module.exports = nativeBinding
 module.exports.anonymizeFile = nativeBinding.anonymizeFile
+module.exports.parse = nativeBinding.parse
+module.exports.parseAsync = nativeBinding.parseAsync
 module.exports.parseBuffer = nativeBinding.parseBuffer
+module.exports.parseBufferAsync = nativeBinding.parseBufferAsync
 module.exports.parseFile = nativeBinding.parseFile
 module.exports.parseFileEi = nativeBinding.parseFileEi
+module.exports.parseFromBuffer = nativeBinding.parseFromBuffer

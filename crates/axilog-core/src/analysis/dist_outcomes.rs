@@ -182,6 +182,17 @@ fn finish(rows: BySkill) -> Vec<SkillOutcomes> {
 /// way `analyze()` does. This is the entry point the CLI and both SDKs use
 /// (matching `minions::build`'s own `(raw, enc)` shape).
 pub fn build(raw: &RawLog, enc: &Encounter) -> BTreeMap<u64, DistOutcomes> {
+    build_for_encounter(raw, &InstidRegistry::build(raw), enc)
+}
+
+/// [`build`] against a caller-supplied, already-built [`InstidRegistry`]
+/// (the same `(raw, enc)` convenience shape, minus the private registry
+/// build) -- for a caller that shares one registry across every pass.
+pub fn build_for_encounter(
+    raw: &RawLog,
+    registry: &InstidRegistry,
+    enc: &Encounter,
+) -> BTreeMap<u64, DistOutcomes> {
     let squad: BTreeSet<u64> =
         enc.players.iter().flat_map(|p| p.agent_addrs.iter().copied()).collect();
     let enemies: BTreeSet<u64> =
@@ -195,7 +206,7 @@ pub fn build(raw: &RawLog, enc: &Encounter) -> BTreeMap<u64, DistOutcomes> {
     let friendly_team = recorded_by.and_then(|addr| agent_team.get(&addr).copied());
     build_with_registry(
         raw,
-        &InstidRegistry::build(raw),
+        registry,
         &squad,
         &enemies,
         &addr_to_rep,

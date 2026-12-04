@@ -11,13 +11,13 @@ becomes a `napi::Error` carrying the underlying Rust error text).
 
 ```js
 // CommonJS
-const { parseFile, parseBuffer, parseFileEi, anonymizeFile } = require('@axiapps/axilog')
+const { parseFile, parseBuffer, parseFileEi, anonymizeFile, parse, parseAsync } = require('@axiapps/axilog')
 ```
 
 ```ts
 // ESM / TypeScript
-import { parseFile, parseBuffer, parseFileEi, anonymizeFile } from '@axiapps/axilog'
-import type { ReportV1 } from '@axiapps/axilog/types'
+import { parseFile, parseBuffer, parseFileEi, anonymizeFile, parse, parseAsync } from '@axiapps/axilog'
+import type { ReportV1, ParseResult } from '@axiapps/axilog/types'
 ```
 
 `parseFile`/`parseBuffer` return the **native 1.0 container** (`schema:
@@ -150,6 +150,76 @@ are combinatorial — entity × target × skill and entity × target × second �
 so on a real multi-minute zerg log they grow far faster than the table
 above suggests. See `docs/BENCHMARKS.md` for real-log numbers.
 
+### One parse, several outputs: `parse`
+
+`parseFile` and `parseFileEi` each decode and analyze the log on their own,
+so a consumer that wants both pays for the analysis twice, and then turns
+the whole native document into JS objects even if it keeps only a few
+blocks. `parse` does one decode and one analysis and renders any of the
+outputs from it:
+
+```js
+const { parse, parseAsync, parseFromBuffer, parseBufferAsync } = require('@axiapps/axilog')
+
+// Both documents from one analysis. `native` equals parseFile(path, opts);
+// `ei` equals parseFileEi(path, opts) -- byte for byte, for the same options.
+const { native, ei } = parse('./fight.zevtc', { everything: true, outputs: ['native', 'ei'] })
+
+// Off the JS thread (libuv pool), as a Promise.
+const r = await parseAsync('./fight.zevtc', { everything: true, outputs: ['native', 'ei'] })
+
+// Only the native blocks you read; the rest is never serialized.
+const { native: slim } = parse('./fight.zevtc', {
+  timeseries: true,
+  blocks: ['blocks.damage', 'blocks.cc.taken_events'],
+})
+
+// Compact JSON bytes instead of JS objects (to store, forward or parse later).
+const { native: bytes } = await parseAsync('./fight.zevtc', { raw: true }) // Buffer
+```
+
+| Function | Returns |
+| --- | --- |
+| `parse(path, opts?)` | `{ native?, ei? }` |
+| `parseFromBuffer(buf, opts?)` | `{ native?, ei? }` (no `generated_from`, like `parseBuffer`) |
+| `parseAsync(path, opts?)` | `Promise<{ native?, ei? }>` |
+| `parseBufferAsync(buf, opts?)` | `Promise<{ native?, ei? }>` (the buffer is copied first, so it may be reused) |
+
+The buffer variant is `parseFromBuffer`, not `parseBuffer`: that name
+belongs to the existing native-only function, which is unchanged.
+
+Options (`ParseCallOptions`) are every `ParseOptions` field, same names and
+meaning (`replay`, `skillDamage`, `timeseries`, `missiles`, `rotation`,
+`modifiers`, `everything`), plus:
+
+- **`outputs`**: `('native' | 'ei')[]`, default `['native']`. Only the
+  named keys are set on the result. An unknown name, or `[]`, is an error.
+- **`blocks`**: dot paths into the native document, e.g.
+  `'blocks.damage'`, `'blocks.cc.taken_events'`, `'blocks'`. The envelope
+  keys `axilog`, `encounter`, `entities`, `catalogs`, `coverage` and
+  `warnings` are always kept: the first four are what block rows join
+  against, and `coverage` still tells you whether an absent block was not
+  computed or empty. `blocks` is always an object, empty if no path
+  selected anything under it. A path is a chain of field names. It can't
+  go into an entity-keyed map (`by_entity`), an array or a value.
+  Paths are checked against the format's real field names before the log
+  is read, and an **unknown path is an error that names it**. A valid path
+  whose value this parse didn't compute (e.g. `blocks.cc.taken_events`
+  without `timeseries`) is just absent. Needs `'native'` in `outputs`.
+  Doesn't affect `ei`.
+- **`raw`**: `true` returns each output as a `Buffer` of compact JSON
+  instead of a JS object, with no JS objects built at all.
+  `JSON.parse(buf)` deep-equals the non-raw result. Key order follows the
+  Rust structs, so compare parsed values, not bytes.
+
+The async variants reject (never throw) on every error, option errors
+included. Only the final conversion to JS objects runs on the JS thread;
+with `raw: true` that conversion is just wrapping the bytes. On the
+committed WvW fixture with `everything`, `parseAsync(..., { outputs:
+['native', 'ei'] })` stalls the event loop for ~150–190 ms, and the same
+call with `raw: true` for under 5 ms. Calling `parseFileEi` and then
+`parseFile` stalls it for ~570 ms.
+
 ### The other two functions
 
 ```js
@@ -169,7 +239,8 @@ const ei = parseFileEi('./fight.zevtc')
 const rewritten = anonymizeFile('./fight.zevtc', './fight.anon.zevtc')
 ```
 
-All four functions throw a plain `Error` (never a raw Rust panic) on
+`parseFile`, `parseBuffer`, `parseFileEi`, `anonymizeFile`, `parse` and
+`parseFromBuffer` throw a plain `Error` (never a raw Rust panic) on
 failure — e.g. a missing file, a corrupt/unsupported `.evtc`.
 
 ### Further reference
@@ -234,6 +305,15 @@ cwd):
   future divergence prints something readable instead of two giant JSON
   blobs.
 
+`__test__/one-call.test.mjs` covers `parse` and friends: for each of six
+option sets on two fixtures, `outputs: ['native']`, `['ei']` and both
+produce exactly (`JSON.stringify`-equal) what `parseFile`/`parseBuffer`/
+`parseFileEi` do; the committed ei-json digest via `parse`; projection
+contents, always-kept keys and uncomputed-but-valid paths; unknown-path and
+bad-`outputs` errors; `raw` buffers parsing back to the object results;
+the async variants matching the sync ones, rejecting on errors, and letting
+the event loop run while they work.
+
 ## Types
 
 `index.d.ts` is generated by `@napi-rs/cli` from `src/lib.rs`'s exported
@@ -259,7 +339,11 @@ build` would silently overwrite), this crate adds:
   `./types` and retypes `parseFile`/`parseBuffer`'s return type from
   `any`. Because it runs as part of the build script itself (not a one-off
   manual edit), the reference survives every future `napi build`
-  regeneration instead of needing to be reapplied by hand.
+  regeneration instead of needing to be reapplied by hand. It also
+  imports `ParseResult`/`ParseRawResult` and adds a `raw: true` overload
+  in front of `parse`, `parseFromBuffer`, `parseAsync` and
+  `parseBufferAsync`, so `parse(p, { raw: true }).native` types as
+  `Buffer`.
 
 `parseFileEi`'s return value is a materially different, larger EI-JSON
 shape (not a serialized native container) and is intentionally left `any` —

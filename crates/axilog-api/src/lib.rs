@@ -5,6 +5,8 @@
 //! drift risk concrete. The native paths now share this function; the
 //! ei-json paths and `axilog-py` still carry their own sequence.
 
+pub mod project;
+
 pub use axilog_core::evtc::EvtcError;
 pub use axilog_schema::v1;
 
@@ -46,6 +48,60 @@ pub fn parse_report_v1(
     opts: &ParseOpts,
     generated_from: Option<&str>,
 ) -> Result<v1::ReportV1, axilog_core::evtc::EvtcError> {
+    analyze_bytes(bytes, opts, generated_from, false).map(|a| a.report)
+}
+
+/// One decode and one analysis, carrying everything either renderer needs.
+///
+/// `report` is the native 1.0 container; `ei_replay` is the one ei-json
+/// input the native document deliberately does not model (combat-replay
+/// positions in EI's shape -- see `axilog_ei::EiReplayInput`).
+pub struct Analysis {
+    pub report: v1::ReportV1,
+    /// `Some` only when the analysis was run `for_ei` with `opts.replay`
+    /// (or `everything`) set.
+    pub ei_replay: Option<axilog_core::analysis::ei_replay::EiReplay>,
+}
+
+impl Analysis {
+    /// Drops the parts of `report` that only the ei-json renderer asked
+    /// for, leaving exactly what [`parse_report_v1`] would have returned
+    /// for the same bytes and options.
+    ///
+    /// Today that is the damage-modifier per-target split
+    /// (`blocks.damage_mods.by_entity.*.per_target`): the ei-json path
+    /// computes it for `damageModifiersTarget`, the native path never
+    /// does. It is a strict add-on -- the whole-fight rows, `meta`,
+    /// `personal` and the catalog entries are identical either way (a
+    /// per-target row only exists alongside its whole-fight row), so
+    /// clearing the maps is enough. Call it AFTER rendering ei-json.
+    pub fn strip_ei_only(&mut self) {
+        if let Some(mods) = self.report.blocks.damage_mods.as_mut() {
+            for entity in mods.by_entity.0.values_mut() {
+                entity.per_target.clear();
+            }
+        }
+    }
+}
+
+/// The shared pipeline behind [`parse_report_v1`] and the Node SDK's
+/// ei-json / one-call entry points.
+///
+/// `for_ei` adds the two ei-json-only inputs: the damage-modifier
+/// per-target split (when `modifiers` is on) and the EI-shaped replay
+/// (when `replay` is on). With `for_ei == false` the result is exactly
+/// [`parse_report_v1`]'s; with `for_ei == true`,
+/// [`Analysis::strip_ei_only`] brings `report` back to that.
+///
+/// The `InstidRegistry` (a full scan of `raw.events`) is built once here
+/// and shared by `analyze` and every optional pass that needs one; before
+/// this they each built a private copy (up to ~10 per `everything` parse).
+pub fn analyze_bytes(
+    bytes: &[u8],
+    opts: &ParseOpts,
+    generated_from: Option<&str>,
+    for_ei: bool,
+) -> Result<Analysis, axilog_core::evtc::EvtcError> {
     let want_replay = opts.want_replay();
     let want_skill_damage = opts.want_skill_damage();
     let want_timeseries = opts.want_timeseries();
@@ -58,7 +114,8 @@ pub fn parse_report_v1(
     let (raw, axlog_meta) = axilog_core::evtc::decode_raw_with_meta(bytes)?;
     let input_format = axlog_meta.is_some().then(|| "axlog".to_string());
     let enc = axilog_core::model::resolve(&raw);
-    let metrics = axilog_core::analysis::analyze(&enc, &raw);
+    let registry = axilog_core::analysis::damage::InstidRegistry::build(&raw);
+    let metrics = axilog_core::analysis::analyze_with_registry(&enc, &raw, &registry);
     let replay = want_replay.then(|| {
         axilog_core::analysis::replay::build_replay(
             &raw,
@@ -72,10 +129,10 @@ pub fn parse_report_v1(
     // counterpart on this path -- it is the expensive half, and only the
     // ei-json builder below asks for it (absorption Task 13 gave it a native
     // home on `blocks.damage_mods`, but not a reason to always pay for it).
+    // The ei-json path additionally asks for the per-target split
+    // (`damageModifiersTarget`); `Analysis::strip_ei_only` removes it again.
     let damage_mods = want_modifiers.then(|| {
-        axilog_core::analysis::damage_mods::evaluate_catalog_full(
-            &raw, &axilog_core::analysis::damage::InstidRegistry::build(&raw), &enc, false,
-        )
+        axilog_core::analysis::damage_mods::evaluate_catalog_full(&raw, &registry, &enc, for_ei)
     });
     // Side-channel absorption Task 6: these two passes were previously run
     // only on the ei-json path, so the NATIVE path emitted no `minions`
@@ -83,7 +140,8 @@ pub fn parse_report_v1(
     // gates that produce them. They are native blocks now, so they run
     // here on the same options that gate them everywhere else.
     let minion_rollups =
-        want_skill_damage.then(|| axilog_core::analysis::minions::build(&raw, &enc));
+        want_skill_damage
+            .then(|| axilog_core::analysis::minions::build_with_registry(&raw, &registry, &enc));
     let health_percents =
         want_timeseries.then(|| axilog_core::analysis::health::ei_health_percents(&raw, &enc));
     // Tasks 7 and 8, same story: enemy per-skill damage and the per-enemy
@@ -108,7 +166,7 @@ pub fn parse_report_v1(
         axilog_core::analysis::timeseries::build_enemy_series(
             &enc,
             &raw,
-            &axilog_core::analysis::damage::InstidRegistry::build(&raw),
+            &registry,
             en,
             rep,
         )
@@ -116,7 +174,9 @@ pub fn parse_report_v1(
     // Task 9, same story again: the outcome columns are native now, so the
     // native path runs the pass on the gate that produces them.
     let dist_outcomes =
-        want_skill_damage.then(|| axilog_core::analysis::dist_outcomes::build(&raw, &enc));
+        want_skill_damage.then(|| {
+            axilog_core::analysis::dist_outcomes::build_for_encounter(&raw, &registry, &enc)
+        });
     // Task 11: ungated on purpose. `blocks.replay.by_entity` is the
     // always-on half of that block, so the native document carries
     // down/dead intervals whether or not positions were asked for.
@@ -126,7 +186,7 @@ pub fn parse_report_v1(
     // flags -- so it runs on EITHER gate and each `Passes` field is
     // re-filtered to the flag that family actually rides.
     let healing_detail = (want_skill_damage || want_timeseries)
-        .then(|| axilog_core::analysis::healing_detail::build(&raw, &enc))
+        .then(|| axilog_core::analysis::healing_detail::build_with_registry(&raw, &registry, &enc))
         .flatten();
     // CC-strip-timelines Task 4: the per-player 1s CC/strip lanes on
     // `blocks.series.by_entity`. Gated on `--timeseries` because it is NOT
@@ -134,7 +194,11 @@ pub fn parse_report_v1(
     // `raw.events`) and the pass itself makes several more scans on top of
     // that. Only the three address folds it also does are cheap.
     let entity_series = want_timeseries
-        .then(|| axilog_core::analysis::entity_series::build_from(&enc, &raw, &metrics));
+        .then(|| {
+            axilog_core::analysis::entity_series::build_from_with_registry(
+                &enc, &raw, &metrics, &registry,
+            )
+        });
     let report = axilog_schema::build_report(
         &enc, &metrics, env!("CARGO_PKG_VERSION"), replay.as_ref(), missiles.as_ref(),
         want_skill_damage, want_timeseries, want_rotation, damage_mods.as_ref(),
@@ -143,15 +207,18 @@ pub fn parse_report_v1(
     // `blocks.boons`/`blocks.conditions`, not just the ei-json adapter.
     let boon_states = want_timeseries
         .then(|| axilog_core::analysis::buffs::states::build(&raw, &enc, &metrics.boons));
-    let target_conditions =
-        want_timeseries.then(|| axilog_core::analysis::target_conditions::build(&raw, &enc));
-    let self_effects =
-        want_timeseries.then(|| axilog_core::analysis::self_effects::build(&raw, &enc));
+    let target_conditions = want_timeseries.then(|| {
+        axilog_core::analysis::target_conditions::build_with_registry(&raw, &registry, &enc)
+    });
+    let self_effects = want_timeseries.then(|| {
+        axilog_core::analysis::self_effects::build_with_registry(&raw, &registry, &enc)
+    });
     // Always-on, like `activity` above: this pass emits uptime only, at
     // the cost `blocks.boons`' own always-on half already carries. Gating
     // it would empty axibridge's Special Buffs and Sigil/Relic sections on
     // every default parse.
-    let squad_buffs = axilog_core::analysis::squad_buffs::build(&raw, &enc);
+    let squad_buffs =
+        axilog_core::analysis::squad_buffs::build_with_registry(&raw, &registry, &enc);
     // The attributed detail behind `received_cc_count` and the `cc_taken`
     // lane -- which skill landed each incoming CC, from whom, and when.
     // Gated with the lane it decomposes (see `Passes::cc_taken_events`).
@@ -160,7 +227,11 @@ pub fn parse_report_v1(
     // Always-on, like `activity`/`squad_buffs` above: one linear scan of
     // `raw.events` with no per-event allocation.
     let focus = axilog_core::analysis::focus::build(&enc, &raw);
-    let mut report_v1 = axilog_schema::v1::build_report_v1(
+    // ei-json only: GW2EI's own combat-replay surface (M15 Task 3), the
+    // one input the native document does not model.
+    let ei_replay = (for_ei && want_replay)
+        .then(|| axilog_core::analysis::ei_replay::build_ei_replay_auto(&raw, &enc));
+    let mut report = axilog_schema::v1::build_report_v1(
         &enc,
         &metrics,
         &report,
@@ -186,6 +257,6 @@ pub fn parse_report_v1(
             focus: Some(&focus),
         },
     );
-    report_v1.axilog.input_format = input_format;
-    Ok(report_v1)
+    report.axilog.input_format = input_format;
+    Ok(Analysis { report, ei_replay })
 }

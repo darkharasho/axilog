@@ -70,6 +70,18 @@ pub fn build_from(
     raw: &RawLog,
     metrics: &crate::analysis::Metrics,
 ) -> EntitySeriesDetail {
+    build_from_with_registry(enc, raw, metrics, &InstidRegistry::build(raw))
+}
+
+/// [`build_from`] against a caller-supplied, already-built
+/// [`InstidRegistry`] -- for a caller that shares one registry across
+/// every pass of a parse (see `analysis::analyze_with_registry`).
+pub fn build_from_with_registry(
+    enc: &Encounter,
+    raw: &RawLog,
+    metrics: &crate::analysis::Metrics,
+    registry: &InstidRegistry,
+) -> EntitySeriesDetail {
     // A friendly account can own several raw agent addrs (relog / build
     // swap within one recording), so `squad` is the union of ALL of them
     // while `addr_to_rep` folds each back onto the account's single
@@ -88,7 +100,7 @@ pub fn build_from(
     build(
         enc,
         raw,
-        &InstidRegistry::build(raw),
+        registry,
         &metrics.players,
         &squad,
         &enemy_addrs,
