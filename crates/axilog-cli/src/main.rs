@@ -246,6 +246,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 return Err("input is already .axlog".into());
             }
             let out_path = output.unwrap_or_else(|| input.with_extension("axlog"));
+            // The output must not be the input: a `.zevtc` renamed to `X.axlog` defaults to
+            // itself, and an explicit output can name the input. Only an existing output can
+            // be the same file, so a missing one needs no check.
+            if out_path.exists()
+                && std::fs::canonicalize(&input)? == std::fs::canonicalize(&out_path)?
+            {
+                return Err(format!(
+                    "output {} is the same file as the input; pass a different output path",
+                    out_path.display()
+                )
+                .into());
+            }
             let meta = axlog_format::Meta {
                 producer: Some(format!("axilog-convert {}", env!("CARGO_PKG_VERSION"))),
                 ..Default::default()

@@ -48,3 +48,32 @@ fn convert_refuses_axlog_input() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn convert_refuses_to_overwrite_its_input() {
+    let dir = temp_dir("same");
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    let original = std::fs::read(FIXTURE).unwrap();
+    let bin = env!("CARGO_BIN_EXE_axilog");
+    // A .zevtc renamed to .axlog: the default output path is the input itself.
+    let renamed = dir.join("X.axlog");
+    std::fs::write(&renamed, &original).unwrap();
+    // An explicit output naming the input, directly or through another spelling.
+    let input = dir.join("in.zevtc");
+    std::fs::write(&input, &original).unwrap();
+    let other_spelling = dir.join("sub").join("..").join("in.zevtc");
+    let cases: [Vec<&std::ffi::OsStr>; 3] = [
+        vec![renamed.as_os_str()],
+        vec![input.as_os_str(), input.as_os_str()],
+        vec![input.as_os_str(), other_spelling.as_os_str()],
+    ];
+    for args in cases {
+        let out = Command::new(bin).arg("convert").args(&args).output().unwrap();
+        assert!(!out.status.success(), "{args:?} succeeded");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains("same file as the input"), "{args:?}: {err}");
+    }
+    assert_eq!(std::fs::read(&renamed).unwrap(), original);
+    assert_eq!(std::fs::read(&input).unwrap(), original);
+    let _ = std::fs::remove_dir_all(&dir);
+}
