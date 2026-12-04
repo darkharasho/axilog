@@ -1427,10 +1427,27 @@ Each row is one bench run with both arms; `ratio` = `.axlog` / `.zevtc`.
 | 3e | 3d, rows mapped into `Vec<RawEvent>` in parallel row ranges; uncompressed `EVNT` borrowed, not copied | 9.7649 ms | 3.8514 ms | **0.39** |
 | final | 3e, two confirming runs | 9.8063 / 9.9838 ms | 3.9156 / 3.8491 ms | **0.40 / 0.39** |
 | review fix | zstd columns refused inside compressed sections (directory check); thread counts injectable; worker slot check | 9.6879 ms | 3.8009 ms | **0.39** |
+| final review fixes | shared file inflation budget, overlap and duplicate-name checks (HashSets), opaque future zstd columns | 9.9016 ms | 4.0992 ms | **0.41** |
 
 Option 4 (a lower zstd level for `EVNT`) was not needed. It would not have
 helped: zstd's decompression speed on this section is the same at every level
 (`zstd -b1` 2,020 MB/s, `zstd -b3` 2,039 MB/s on the 7.7 MB raw `EVNT`).
+
+### Encode (`write_axlog`)
+
+The bench also times `write_axlog` on the fixture (120,435 events), from the parsed EVTC to
+`.axlog` bytes: what axidps or `axilog convert` pays per fight. Parsing the EVTC is outside
+the timed loop. Command:
+`cargo bench -p axilog-cli --bench pipeline -- 'decode_raw|write_axlog'`.
+
+| arm | time |
+|---|---|
+| `write_axlog` | 14.799 ms (14.678-14.929) |
+
+Most of it is zstd level 3 over the 7.7 MB of `EVNT` columns, on one thread. The writer's
+check of its own output against the reader's size rules reads directories only (plus the
+crc and inflation of the small `HEAD`/`AGNT`/`SKIL` sections). The file is the same size as
+before, 1,300,317 bytes.
 
 ### What the numbers showed
 
