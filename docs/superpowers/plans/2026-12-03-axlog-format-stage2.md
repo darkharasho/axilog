@@ -22,11 +22,11 @@ getrandom 0.3.
 ## Where the work happens
 
 - **Task 1:** axilog, branch `feat/axlog-stage2`, worktree
-  `/var/home/mstephens/Documents/GitHub/axilog-worktrees/axlog-stage2` (this plan lives there).
+  `../axilog-worktrees/axlog-stage2` (this plan lives there).
   Task 1 must be merged to axilog `main` **and pushed** before Task 2 can pin it by git rev.
   Pushing needs darkharasho's go-ahead at that point.
 - **Tasks 2-5:** axidps, branch `feat/axlog-writer`, worktree
-  `/var/home/mstephens/Documents/GitHub/axidps-worktrees/axlog-writer`, branched from
+  `../axidps-worktrees/axlog-writer`, branched from
   `fix/sidecar-before-log` (96fe780, unmerged). It provides `write_log_atomic_with` and the
   `.axilog`-before-`.zevtc` ordering this stage reuses.
 
