@@ -16,7 +16,39 @@ output, all suites passing).
      `## vX.Y.Z — YYYY-MM-DD` before the tag is pushed. -->
 ## Unreleased
 
+### Added
+- **Node SDK: one parse, several outputs.** `parse(path, opts)`,
+  `parseFromBuffer(buf, opts)`, `parseAsync(path, opts)` and
+  `parseBufferAsync(buf, opts)` decode and analyze a log once and return
+  `{ native?, ei? }`. Options are `ParseOptions` plus:
+  - `outputs: ('native' | 'ei')[]`, default `['native']`.
+  - `blocks`: dot paths that project the native document (always keeping
+    `axilog`, `encounter`, `entities`, `catalogs`, `coverage` and
+    `warnings`), checked against the format's real fields before the log
+    is read. An unknown path is an error that names it.
+  - `raw: true`: compact JSON `Buffer`s instead of JS objects.
+
+  Each output equals the dedicated function's for the same options
+  (`parseFile`/`parseBuffer`, `parseFileEi`). The async variants run on the
+  libuv pool. On the committed WvW fixture with `everything`, both outputs
+  take ~400 ms (~290 ms with `raw`), against ~560 ms for `parseFileEi` +
+  `parseFile`. The buffer variant isn't called `parseBuffer` because that
+  name is the existing native-only function. Existing exports are
+  unchanged, byte for byte.
+- **`axilog_api::analyze_bytes` / `Analysis` / `axilog_api::project`.** The
+  shared single-analysis pipeline behind the above, the Node ei-json path
+  and `parse_report_v1`, and the native-document projection.
+
 ### Changed
+- **One `InstidRegistry` per parse.** `analyze` and the optional passes
+  (`damage_mods`, `enemy_series`, `entity_series`, `minions`,
+  `dist_outcomes`, `healing_detail`, `target_conditions`, `self_effects`,
+  `squad_buffs`) share one registry instead of each building its own on the
+  `axilog-api` and Node paths. New `analysis::analyze_with_registry`,
+  `entity_series::build_from_with_registry` and
+  `dist_outcomes::build_for_encounter`. No output changes.
+- **Node `parseFileEi` uses the `axilog-api` pipeline** instead of its own
+  copy of it. No output change: the committed ei-json digest still holds.
 - **`generation::run_sim` is public.** Callers outside the crate can now run
   Regeneration through `HealingLogic`, as `simulate_boon_generation_ms`
   does; `run_segments` always uses the queue logic. Additive: no output
