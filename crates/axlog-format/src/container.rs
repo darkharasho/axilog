@@ -1,0 +1,329 @@
+//! Container layout (all little-endian):
+//!
+//! ```text
+//! header:    magic[8] major u16, minor u16, flags u32, section_count u32   (20 bytes)
+//! directory: section_count * entry (33 bytes):
+//!            id[4], codec u8, offset u64, stored_len u64, raw_len u64, crc32c u32
+//! sections:  stored bytes, in directory order
+//! ```
+//!
+//! The crc32c covers the stored (possibly compressed) bytes.
+
+use crate::error::FormatError;
+
+pub const MAGIC: [u8; 8] = *b"AXLOG\0\r\n";
+pub const VERSION: (u16, u16) = (1, 0);
+
+pub type SectionId = [u8; 4];
+
+const HEADER_LEN: usize = 20;
+const ENTRY_LEN: usize = 33;
+/// Floor for the `raw_len` sanity cap, so tiny files with small sections still read.
+const MIN_RAW_CAP: u64 = 1 << 20;
+const ZSTD_LEVEL: i32 = 3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Codec {
+    None = 0,
+    Zstd = 1,
+}
+
+/// A decoded section; `data` is uncompressed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Section {
+    pub id: SectionId,
+    pub data: Vec<u8>,
+}
+
+#[derive(Debug, Clone)]
+struct Entry {
+    id: SectionId,
+    codec: u8,
+    offset: usize,
+    stored_len: usize,
+    raw_len: u64,
+    crc: u32,
+}
+
+/// A parsed directory over borrowed bytes. Sections are decoded on demand.
+#[derive(Debug, Clone)]
+pub struct Container<'a> {
+    bytes: &'a [u8],
+    pub version: (u16, u16),
+    entries: Vec<Entry>,
+}
+
+fn name(id: SectionId) -> String {
+    String::from_utf8_lossy(&id).into_owned()
+}
+
+/// True if `bytes` starts with the `.axlog` magic.
+pub fn is_axlog(bytes: &[u8]) -> bool {
+    bytes.starts_with(&MAGIC)
+}
+
+pub fn write_container(sections: &[(SectionId, Codec, &[u8])]) -> Vec<u8> {
+    let stored: Vec<Vec<u8>> = sections
+        .iter()
+        .map(|(_, codec, data)| match codec {
+            Codec::None => data.to_vec(),
+            Codec::Zstd => zstd::bulk::compress(data, ZSTD_LEVEL).expect("zstd compress to memory"),
+        })
+        .collect();
+    let mut out = Vec::new();
+    out.extend_from_slice(&MAGIC);
+    out.extend_from_slice(&VERSION.0.to_le_bytes());
+    out.extend_from_slice(&VERSION.1.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&(sections.len() as u32).to_le_bytes());
+    let mut offset = (HEADER_LEN + ENTRY_LEN * sections.len()) as u64;
+    for ((id, codec, data), s) in sections.iter().zip(&stored) {
+        out.extend_from_slice(id);
+        out.push(*codec as u8);
+        out.extend_from_slice(&offset.to_le_bytes());
+        out.extend_from_slice(&(s.len() as u64).to_le_bytes());
+        out.extend_from_slice(&(data.len() as u64).to_le_bytes());
+        out.extend_from_slice(&crc32c::crc32c(s).to_le_bytes());
+        offset += s.len() as u64;
+    }
+    for s in &stored {
+        out.extend_from_slice(s);
+    }
+    out
+}
+
+fn u16_at(b: &[u8], at: usize) -> Option<u16> {
+    Some(u16::from_le_bytes(b.get(at..at + 2)?.try_into().ok()?))
+}
+fn u32_at(b: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?))
+}
+fn u64_at(b: &[u8], at: usize) -> Option<u64> {
+    Some(u64::from_le_bytes(b.get(at..at + 8)?.try_into().ok()?))
+}
+
+fn truncated(what: &str) -> FormatError {
+    FormatError::Truncated {
+        what: what.to_string(),
+    }
+}
+
+pub fn read_container(bytes: &[u8]) -> Result<Container<'_>, FormatError> {
+    if !is_axlog(bytes) {
+        // A strict prefix of the magic is a cut-short axlog file, not a foreign one.
+        if !bytes.is_empty() && MAGIC.starts_with(bytes) {
+            return Err(truncated("header"));
+        }
+        return Err(FormatError::BadMagic);
+    }
+    let major = u16_at(bytes, 8).ok_or_else(|| truncated("header"))?;
+    let minor = u16_at(bytes, 10).ok_or_else(|| truncated("header"))?;
+    let _flags = u32_at(bytes, 12).ok_or_else(|| truncated("header"))?;
+    let count = u32_at(bytes, 16).ok_or_else(|| truncated("header"))? as usize;
+    if major != VERSION.0 {
+        return Err(FormatError::UnsupportedMajor(major));
+    }
+    let dir_end = count
+        .checked_mul(ENTRY_LEN)
+        .and_then(|n| n.checked_add(HEADER_LEN))
+        .filter(|&e| e <= bytes.len())
+        .ok_or_else(|| truncated("section directory"))?;
+    let cap = (bytes.len() as u64).saturating_mul(64).max(MIN_RAW_CAP);
+    let mut entries = Vec::with_capacity(count);
+    for i in 0..count {
+        let at = HEADER_LEN + i * ENTRY_LEN;
+        let e = &bytes[at..at + ENTRY_LEN];
+        let id: SectionId = [e[0], e[1], e[2], e[3]];
+        let (offset, stored_len, raw_len) = (
+            u64_at(e, 5).unwrap_or(0),
+            u64_at(e, 13).unwrap_or(0),
+            u64_at(e, 21).unwrap_or(0),
+        );
+        let crc = u32_at(e, 29).unwrap_or(0);
+        let end = offset.checked_add(stored_len);
+        let in_file = offset >= dir_end as u64 && end.is_some_and(|x| x <= bytes.len() as u64);
+        if !in_file {
+            return Err(truncated(&format!(
+                "section {} extends past end of file",
+                name(id)
+            )));
+        }
+        if raw_len > cap {
+            return Err(FormatError::Corrupt(format!(
+                "section {} claims implausible size {raw_len}",
+                name(id)
+            )));
+        }
+        entries.push(Entry {
+            id,
+            codec: e[4],
+            offset: offset as usize,
+            stored_len: stored_len as usize,
+            raw_len,
+            crc,
+        });
+    }
+    Ok(Container {
+        bytes,
+        version: (major, minor),
+        entries,
+    })
+}
+
+impl<'a> Container<'a> {
+    /// Ids of all sections present, in file order.
+    pub fn ids(&self) -> impl Iterator<Item = SectionId> + '_ {
+        self.entries.iter().map(|e| e.id)
+    }
+
+    /// Decode one section: verify its crc, then decompress. `Ok(None)` if absent.
+    pub fn section(&self, id: SectionId) -> Result<Option<Vec<u8>>, FormatError> {
+        let Some(e) = self.entries.iter().find(|e| e.id == id) else {
+            return Ok(None);
+        };
+        let stored = self
+            .bytes
+            .get(e.offset..e.offset + e.stored_len)
+            .ok_or_else(|| truncated(&format!("section {}", name(id))))?;
+        if crc32c::crc32c(stored) != e.crc {
+            return Err(FormatError::Checksum { section: name(id) });
+        }
+        let raw = match e.codec {
+            0 => stored.to_vec(),
+            1 => zstd::bulk::decompress(stored, e.raw_len as usize).map_err(|err| {
+                FormatError::Corrupt(format!("section {}: zstd: {err}", name(id)))
+            })?,
+            c => {
+                return Err(FormatError::Corrupt(format!(
+                    "section {}: unknown codec {c}",
+                    name(id)
+                )))
+            }
+        };
+        if raw.len() as u64 != e.raw_len {
+            return Err(FormatError::Corrupt(format!(
+                "section {}: length {} != declared {}",
+                name(id),
+                raw.len(),
+                e.raw_len
+            )));
+        }
+        Ok(Some(raw))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> Vec<u8> {
+        let big: Vec<u8> = (0..5000u32).flat_map(|i| (i % 7).to_le_bytes()).collect();
+        write_container(&[
+            (*b"META", Codec::None, b"hello meta"),
+            (*b"EVNT", Codec::Zstd, &big),
+        ])
+    }
+
+    fn patch(b: &mut [u8], at: usize, v: &[u8]) {
+        b[at..at + v.len()].copy_from_slice(v);
+    }
+
+    #[test]
+    fn round_trips_sections() {
+        let big: Vec<u8> = (0..5000u32).flat_map(|i| (i % 7).to_le_bytes()).collect();
+        let f = sample();
+        let c = read_container(&f).unwrap();
+        assert_eq!(c.version, (1, 0));
+        assert_eq!(c.section(*b"META").unwrap().unwrap(), b"hello meta");
+        assert_eq!(c.section(*b"EVNT").unwrap().unwrap(), big);
+        assert_eq!(c.section(*b"NOPE").unwrap(), None);
+    }
+
+    #[test]
+    fn unknown_sections_are_skipped() {
+        let f = write_container(&[
+            (*b"META", Codec::None, b"m"),
+            (*b"ZZZZ", Codec::Zstd, b"future stuff"),
+            (*b"EVNT", Codec::None, b"e"),
+        ]);
+        let c = read_container(&f).unwrap();
+        assert_eq!(c.section(*b"ZZZZ").unwrap().unwrap(), b"future stuff");
+        assert_eq!(c.section(*b"META").unwrap().unwrap(), b"m");
+        assert_eq!(c.section(*b"EVNT").unwrap().unwrap(), b"e");
+    }
+
+    #[test]
+    fn higher_minor_reads() {
+        let mut f = sample();
+        patch(&mut f, 10, &7u16.to_le_bytes());
+        assert_eq!(read_container(&f).unwrap().version, (1, 7));
+    }
+
+    #[test]
+    fn higher_major_refused() {
+        let mut f = sample();
+        patch(&mut f, 8, &2u16.to_le_bytes());
+        assert_eq!(
+            read_container(&f).unwrap_err(),
+            FormatError::UnsupportedMajor(2)
+        );
+    }
+
+    #[test]
+    fn bad_crc_names_section() {
+        let mut f = sample();
+        let last = f.len() - 1; // EVNT is stored last
+        f[last] ^= 0xff;
+        let c = read_container(&f).unwrap();
+        assert_eq!(
+            c.section(*b"EVNT").unwrap_err(),
+            FormatError::Checksum {
+                section: "EVNT".into()
+            }
+        );
+        assert!(c.section(*b"META").is_ok());
+    }
+
+    #[test]
+    fn truncated_file_errors() {
+        let f = sample();
+        for n in 0..=f.len() {
+            if let Ok(c) = read_container(&f[..n]) {
+                for id in c.ids().collect::<Vec<_>>() {
+                    let _ = c.section(id);
+                }
+            }
+        }
+        assert!(read_container(&f[..f.len() - 1]).is_err());
+        assert!(read_container(&f[..0]).is_err());
+    }
+
+    #[test]
+    fn directory_past_eof_errors() {
+        let mut f = sample();
+        patch(&mut f, HEADER_LEN + 5, &u64::MAX.to_le_bytes());
+        assert!(matches!(
+            read_container(&f).unwrap_err(),
+            FormatError::Truncated { .. } | FormatError::Corrupt(_)
+        ));
+    }
+
+    #[test]
+    fn huge_raw_len_refused() {
+        let mut f = sample();
+        patch(&mut f, HEADER_LEN + ENTRY_LEN + 21, &u64::MAX.to_le_bytes());
+        assert!(matches!(
+            read_container(&f).unwrap_err(),
+            FormatError::Corrupt(_)
+        ));
+    }
+
+    #[test]
+    fn is_axlog_checks_magic() {
+        assert!(is_axlog(&sample()));
+        assert!(!is_axlog(b"EVTC20240101"));
+        assert!(!is_axlog(b"PK\x03\x04"));
+        assert!(!is_axlog(b""));
+    }
+}
