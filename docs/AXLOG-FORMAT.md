@@ -1,6 +1,6 @@
 # `.axlog` format reference (v1.1)
 
-This is the contract for `.axlog` 1.1. Writers of this version MUST write major 1 and minor 1. A writer or reader built from this document alone must
+This is the contract for `.axlog` 1.1. A writer or reader built from this document alone must
 interoperate with `axlog-format`: files it writes must read here, and files written here must
 read there. Design rationale is in `docs/superpowers/specs/2026-12-03-axlog-format-design.md`.
 
@@ -15,7 +15,7 @@ All integers are little-endian. All lengths and offsets are in bytes.
 
 ```text
 header     magic[8] = "AXLOG\0\r\n"
-           major u16, minor u16        (this version: 1, 0)
+           major u16, minor u16        (this version: 1, 1)
            flags u32
            section_count u32                                  (20 bytes total)
 directory  section_count entries of 33 bytes:
@@ -27,7 +27,7 @@ A file whose first 8 bytes are the magic is an `.axlog` file, whatever its exten
 
 ### Header
 
-- Writers of this version MUST write major 1 and minor 0.
+- Writers of this version MUST write major 1 and minor 1.
 - Readers MUST refuse a major version other than the one they implement
   [`UnsupportedMajor`]. Readers MUST accept any minor version.
 - Writers MUST write `flags` as 0. Readers MUST ignore `flags`. A later minor version may only
@@ -116,6 +116,12 @@ again. A one-row column table, normally stored with codec 1. Columns:
 
 - Readers that use `RSLT` MUST treat any error in it (checksum, codec, table, JSON) as absent
   results, never as an error for the file.
+- Readers MUST NOT serve `RSLT` from a file they would refuse to parse. `axilog-api` serves it
+  only when every section's checksum matches, `META` (if present) decodes, `HEAD`, `AGNT`,
+  `SKIL` and `EVNT` are present and their zstd columns fit the inflation budget; otherwise it
+  parses the file, which reports the error.
+- Results are platform-independent: axilog computes them with the same pure-Rust float math
+  on every platform, so a file written on one OS serves the same numbers on another.
 - A writer that changes `HEAD`, `AGNT`, `SKIL` or `EVNT` MUST drop `RSLT`: the results describe
   those exact events.
 - `results_version` and the JSON shapes are axilog's (`axilog_api::results::RESULTS_VERSION`),
@@ -286,7 +292,8 @@ Rendering the four tables back as EVTC (header, agent count and agents, skill co
   encoding of an existing one, give `flags` a meaning a reader must understand, or store any
   1.0 section (`META`, `HEAD`, `AGNT`, `SKIL`, `EVNT`) with a codec other than 0 or 1.
 - Readers refuse a different major version [`UnsupportedMajor`].
-- Corruption is reported per section: a checksum mismatch names the section.
+- Corruption is reported per section: a checksum mismatch names the section. A file with
+  `RSLT` and a corrupt section is not served from `RSLT`, so the error is still reported.
 
 ## Writer behaviour (`axlog-format`)
 

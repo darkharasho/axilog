@@ -349,6 +349,21 @@ impl<'a> Container<'a> {
             .collect()
     }
 
+    /// Check every section's crc32c against the directory, over the stored bytes: nothing is
+    /// decompressed. The first bad section is reported as [`FormatError::Checksum`].
+    pub fn verify_crcs(&self) -> Result<(), FormatError> {
+        for e in &self.entries {
+            let stored = self
+                .bytes
+                .get(e.offset..e.offset + e.stored_len)
+                .ok_or_else(|| truncated(&format!("section {}", name(e.id))))?;
+            if crc32c::crc32c(stored) != e.crc {
+                return Err(FormatError::Checksum { section: name(e.id) });
+            }
+        }
+        Ok(())
+    }
+
     /// The codec a section is stored with (0 = none, 1 = zstd), or `None` if absent.
     pub fn codec(&self, id: SectionId) -> Option<u8> {
         self.entries.iter().find(|e| e.id == id).map(|e| e.codec)
@@ -445,6 +460,25 @@ mod tests {
             }
         );
         assert!(c.section(*b"META").is_ok());
+    }
+
+    #[test]
+    fn verify_crcs_checks_every_section() {
+        let f = sample();
+        assert_eq!(read_container(&f).unwrap().verify_crcs(), Ok(()));
+        let mut bad = f.clone();
+        let last = bad.len() - 1; // EVNT is stored last
+        bad[last] ^= 0xff;
+        assert_eq!(
+            read_container(&bad).unwrap().verify_crcs(),
+            Err(FormatError::Checksum { section: "EVNT".into() })
+        );
+        let mut bad = f;
+        bad[HEADER_LEN + 2 * ENTRY_LEN] ^= 0xff; // first byte of META, stored first
+        assert_eq!(
+            read_container(&bad).unwrap().verify_crcs(),
+            Err(FormatError::Checksum { section: "META".into() })
+        );
     }
 
     #[test]

@@ -184,6 +184,51 @@ fn miss_on_bad_crc() {
     miss(&axlog, STORED_DEFAULT_OPTS, BOTH, None, Some(NAME));
 }
 
+/// The byte range of section `id`'s stored bytes, read from the directory (20-byte header,
+/// 33-byte entries: id, codec, offset u64, stored_len u64, ...).
+fn stored_range(axlog: &[u8], id: [u8; 4]) -> std::ops::Range<usize> {
+    let count = u32::from_le_bytes(axlog[16..20].try_into().unwrap()) as usize;
+    let e = (0..count).map(|i| &axlog[20 + 33 * i..20 + 33 * (i + 1)]).find(|e| e[..4] == id).expect("section");
+    let offset = u64::from_le_bytes(e[5..13].try_into().unwrap()) as usize;
+    let len = u64::from_le_bytes(e[13..21].try_into().unwrap()) as usize;
+    offset..offset + len
+}
+
+#[test]
+fn miss_on_corrupt_evnt() {
+    let mut axlog = axlog_with_results(NAME, &STORED_DEFAULT_OPTS);
+    assert!(stored_hit(&axlog, &req(STORED_DEFAULT_OPTS, BOTH, None, true), Some(NAME)).is_some());
+    let r = stored_range(&axlog, *b"EVNT");
+    axlog[r.start + r.len() / 2] ^= 0xff;
+    miss(&axlog, STORED_DEFAULT_OPTS, BOTH, None, Some(NAME));
+    assert!(render(&axlog, &STORED_DEFAULT_OPTS, BOTH, Some(NAME)).is_err());
+}
+
+#[test]
+fn miss_when_a_required_section_is_missing() {
+    let axlog = axlog_with_results(NAME, &STORED_DEFAULT_OPTS);
+    let c = axlog_format::read_container(&axlog).unwrap();
+    let sections: Vec<([u8; 4], Codec, Vec<u8>)> = c
+        .ids()
+        .map(|id| {
+            let codec = if c.codec(id) == Some(1) { Codec::Zstd } else { Codec::None };
+            (id, codec, c.section(id).unwrap().unwrap())
+        })
+        .collect();
+    let without = |skip: Option<[u8; 4]>| {
+        let kept: Vec<_> =
+            sections.iter().filter(|s| Some(s.0) != skip).map(|(id, codec, d)| (*id, *codec, d.as_slice())).collect();
+        axlog_format::write_container(&kept).unwrap()
+    };
+    // Rebuilt with every section, the file still hits.
+    assert!(stored_hit(&without(None), &req(STORED_DEFAULT_OPTS, BOTH, None, true), Some(NAME)).is_some());
+    for id in [*b"HEAD", *b"AGNT", *b"SKIL", *b"EVNT"] {
+        let f = without(Some(id));
+        miss(&f, STORED_DEFAULT_OPTS, BOTH, None, Some(NAME));
+        assert!(render(&f, &STORED_DEFAULT_OPTS, BOTH, Some(NAME)).is_err());
+    }
+}
+
 #[test]
 fn miss_on_bad_json() {
     let axlog = axlog_with(&stamp(&STORED_DEFAULT_OPTS, Some(b"{"), Some(b"{}")));

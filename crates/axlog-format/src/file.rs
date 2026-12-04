@@ -139,13 +139,28 @@ fn layout(
 /// Check written bytes against the reader's size rules: the container's directory and the
 /// tables' zstd columns against the file's inflation budget. Reads directories only.
 fn fits(out: &[u8]) -> Result<(), FormatError> {
-    let c = read_container(out)?;
+    fits_container(&read_container(out)?)
+}
+
+fn fits_container(c: &Container<'_>) -> Result<(), FormatError> {
     let mut budget = c.spare_budget();
     for id in [HEAD_ID, AGNT_ID, SKIL_ID, EVNT_ID] {
-        let data = section_bytes(&c, id)?;
-        table(&c, id, &data, &mut budget)?;
+        let data = section_bytes(c, id)?;
+        table(c, id, &data, &mut budget)?;
     }
     Ok(())
+}
+
+/// The checks [`read_axlog_tables`] makes that need no event decoding: every section's crc
+/// (unknown sections too), `META` decodes if present, `HEAD`, `AGNT`, `SKIL` and `EVNT` are
+/// present, and their zstd columns fit the file's inflation budget. The small sections are
+/// decompressed; event columns are not.
+pub fn check_axlog(c: &Container<'_>) -> Result<(), FormatError> {
+    c.verify_crcs()?;
+    if let Some(b) = c.section(META_ID)? {
+        decode_meta(&b)?;
+    }
+    fits_container(c)
 }
 
 /// A `.axlog` file with every section decoded except the events, which are kept as checked

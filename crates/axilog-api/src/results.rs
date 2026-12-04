@@ -7,7 +7,7 @@
 
 use crate::project::{check_paths, project_value, ALWAYS_KEPT};
 use crate::{json_bytes, render, Outputs, ParseOpts};
-use axlog_format::{decode_results, encode_results, read_container, StoredResults, RSLT_ID};
+use axlog_format::{check_axlog, decode_results, encode_results, read_container, StoredResults, RSLT_ID};
 use serde::de::IgnoredAny;
 use serde_json::Value;
 
@@ -15,6 +15,9 @@ use serde_json::Value;
 /// version string the native document carries (`axilog.version`). A stored result with a
 /// different value is never served. `tests/results_version.rs` hashes the outputs and fails
 /// when they change without this number changing.
+///
+/// The guard hashes only [`STORED_DEFAULT_OPTS`] renders of `.axlog` input. A writer that
+/// stores results for other options must extend it to those options first.
 pub const RESULTS_VERSION: u32 = 1;
 
 /// axibridge's default parse options (`mapParserSettingsToAxilogOptions({})`); what axidps
@@ -32,12 +35,16 @@ pub const STORED_DEFAULT_OPTS: ParseOpts = ParseOpts {
 /// The resolved render flags (`everything` folded in) as bits: 0 replay, 1 skill_damage,
 /// 2 timeseries, 3 missiles, 4 rotation, 5 modifiers. Bits 6-7 are zero.
 pub fn options_byte(opts: &ParseOpts) -> u8 {
-    u8::from(opts.want_replay())
-        | u8::from(opts.want_skill_damage()) << 1
-        | u8::from(opts.want_timeseries()) << 2
-        | u8::from(opts.want_missiles()) << 3
-        | u8::from(opts.want_rotation()) << 4
-        | u8::from(opts.want_modifiers()) << 5
+    // Exhaustive on purpose: a new `ParseOpts` field must not compile until it has a bit
+    // here and a row in docs/AXLOG-FORMAT.md's options table, or a call setting it would be
+    // served results rendered without it.
+    let ParseOpts { replay, skill_damage, timeseries, missiles, rotation, modifiers, everything } = *opts;
+    u8::from(replay || everything)
+        | u8::from(skill_damage || everything) << 1
+        | u8::from(timeseries || everything) << 2
+        | u8::from(missiles || everything) << 3
+        | u8::from(rotation || everything) << 4
+        | u8::from(modifiers || everything) << 5
 }
 
 /// Why a results section could not be made.
@@ -113,12 +120,18 @@ pub struct StoredHit {
 /// Serve `req` from the `RSLT` section of `bytes`, or `None` (a miss) unless the stored stamp
 /// matches and everything served reads cleanly. A corrupt section is a miss, not an error.
 ///
+/// The file must also pass every check a fresh parse makes before it decodes events
+/// ([`check_axlog`]: every section's crc, `META`, the required tables, the inflation budget),
+/// so a file a fresh parse would reject is never served.
+///
 /// `generated_from` must be the file name the call parses under; `None` never hits.
 pub fn stored_hit(bytes: &[u8], req: &ServeRequest<'_>, generated_from: Option<&str>) -> Option<StoredHit> {
     if !axlog_format::is_axlog(bytes) {
         return None;
     }
-    let data = read_container(bytes).ok()?.section(RSLT_ID).ok()??;
+    let container = read_container(bytes).ok()?;
+    let data = container.section(RSLT_ID).ok()??;
+    check_axlog(&container).ok()?;
     let stored = decode_results(&data).ok()?;
     if stored.results_version != RESULTS_VERSION
         || stored.options != options_byte(&req.opts)
