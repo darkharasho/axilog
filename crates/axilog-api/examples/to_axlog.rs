@@ -6,5 +6,5 @@ fn main() {
     let z = std::fs::read(i).expect("read");
     let evtc = axilog_core::evtc::inflate_zevtc(&z).expect("inflate");
     let f = axlog_format::from_evtc_bytes(&evtc, axlog_format::Meta::default()).expect("convert");
-    std::fs::write(o, axlog_format::write_axlog(&f)).expect("write");
+    std::fs::write(o, axlog_format::write_axlog(&f).expect("write_axlog")).expect("write");
 }

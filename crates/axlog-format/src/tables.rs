@@ -5,7 +5,7 @@ use crate::error::FormatError;
 use crate::evtc::{EvtcAgent, EvtcEvent, EvtcHeader, EvtcSkill};
 use std::borrow::Cow;
 
-pub fn encode_head(h: &EvtcHeader, trailing: &[u8]) -> Vec<u8> {
+pub fn encode_head(h: &EvtcHeader, trailing: &[u8]) -> Result<Vec<u8>, FormatError> {
     let mut w = ColumnWriter::new(1);
     w.bytes("build", [h.build]);
     w.scalars("revision", [h.revision]);
@@ -35,7 +35,7 @@ pub(crate) fn head_from(r: &ColumnReader<'_>) -> Result<(EvtcHeader, Vec<u8>), F
     Ok((header, r.blob("trailing")?.to_vec()))
 }
 
-pub fn encode_agents(a: &[EvtcAgent]) -> Vec<u8> {
+pub fn encode_agents(a: &[EvtcAgent]) -> Result<Vec<u8>, FormatError> {
     let mut w = ColumnWriter::new(a.len());
     w.scalars("addr", a.iter().map(|x| x.addr));
     w.scalars("prof", a.iter().map(|x| x.prof));
@@ -84,7 +84,7 @@ pub(crate) fn agents_from(r: &ColumnReader<'_>) -> Result<Vec<EvtcAgent>, Format
         .collect())
 }
 
-pub fn encode_skills(s: &[EvtcSkill]) -> Vec<u8> {
+pub fn encode_skills(s: &[EvtcSkill]) -> Result<Vec<u8>, FormatError> {
     let mut w = ColumnWriter::new(s.len());
     w.scalars("id", s.iter().map(|x| x.id));
     w.bytes("name", s.iter().map(|x| x.name));
@@ -112,9 +112,16 @@ const EVNT_ZSTD_LEVEL: i32 = 3;
 /// Encode the event table. Every column is its own zstd frame
 /// ([`TAG_ZSTD`](crate::columns::TAG_ZSTD)), so the `EVNT` section is stored uncompressed and a
 /// reader decompresses the columns in parallel.
-pub fn encode_events(e: &[EvtcEvent]) -> Vec<u8> {
+pub fn encode_events(e: &[EvtcEvent]) -> Result<Vec<u8>, FormatError> {
+    encode_events_with(e, true)
+}
+
+/// [`encode_events`], or with plain columns when `zstd` is false.
+pub(crate) fn encode_events_with(e: &[EvtcEvent], zstd: bool) -> Result<Vec<u8>, FormatError> {
     let mut w = ColumnWriter::new(e.len());
-    w.zstd_columns(EVNT_ZSTD_LEVEL);
+    if zstd {
+        w.zstd_columns(EVNT_ZSTD_LEVEL);
+    }
     let mut prev = 0u64;
     w.scalars(
         "time",
@@ -507,20 +514,20 @@ mod tests {
         let ev = events(10_000);
         assert!(ev.iter().any(|e| e.time == u64::MAX));
         assert!(ev.windows(2).any(|w| w[1].time < w[0].time));
-        assert_eq!(decode_events(&encode_events(&ev)).unwrap(), ev);
-        assert_eq!(decode_events(&encode_events(&[])).unwrap(), vec![]);
+        assert_eq!(decode_events(&encode_events(&ev).unwrap()).unwrap(), ev);
+        assert_eq!(decode_events(&encode_events(&[]).unwrap()).unwrap(), vec![]);
     }
 
     #[test]
     fn event_columns_map_matches_serial() {
         // Enough rows for `map` to split across threads; wrapping times cross the splits.
         let ev = events(100_000);
-        let b = encode_events(&ev);
+        let b = encode_events(&ev).unwrap();
         let cols = EventColumns::parse(&b).unwrap();
         assert_eq!(cols.len(), ev.len());
         assert_eq!(cols.map(|e| e.clone()), ev);
         assert_eq!(cols.to_vec(), ev);
-        let empty = encode_events(&[]);
+        let empty = encode_events(&[]).unwrap();
         assert!(EventColumns::parse(&empty).unwrap().map(|e| e.time).is_empty());
     }
 
@@ -528,7 +535,7 @@ mod tests {
     fn forced_parallel_map_matches_serial() {
         for n in [1usize, 3, 1000, 4097] {
             let ev = events(n);
-            let b = encode_events(&ev);
+            let b = encode_events(&ev).unwrap();
             let cols = EventColumns::parse(&b).unwrap();
             let serial = cols.map_threads(|e| e.clone(), 1);
             assert_eq!(serial, ev);
@@ -536,7 +543,7 @@ mod tests {
                 assert_eq!(cols.map_threads(|e| e.clone(), threads), ev, "{n} rows, {threads} threads");
             }
         }
-        let empty = encode_events(&[]);
+        let empty = encode_events(&[]).unwrap();
         assert!(EventColumns::parse(&empty).unwrap().map_threads(|e| e.time, 4).is_empty());
     }
 
@@ -544,7 +551,7 @@ mod tests {
     #[should_panic]
     fn panic_in_parallel_map_propagates() {
         let ev = events(1000);
-        let b = encode_events(&ev);
+        let b = encode_events(&ev).unwrap();
         let cols = EventColumns::parse(&b).unwrap();
         let bad = ev[777].clone();
         // Rows hold heap data, so a half-initialised output would be visible to a leak or
@@ -595,7 +602,7 @@ mod tests {
         w.scalars("is_shields", ev.iter().map(|x| x.is_shields));
         w.scalars("is_offcycle", ev.iter().map(|x| x.is_offcycle));
         w.scalars("pad", ev.iter().map(|x| x.pad));
-        assert_eq!(decode_events(&w.finish()).unwrap(), ev);
+        assert_eq!(decode_events(&w.finish().unwrap()).unwrap(), ev);
     }
 
     #[test]
@@ -621,18 +628,18 @@ mod tests {
             .collect();
         let skills: Vec<EvtcSkill> =
             (0..200).map(|_| EvtcSkill { id: r.next() as i32, name: name(&mut r) }).collect();
-        assert_eq!(decode_agents(&encode_agents(&agents)).unwrap(), agents);
-        assert_eq!(decode_skills(&encode_skills(&skills)).unwrap(), skills);
-        assert_eq!(decode_agents(&encode_agents(&[])).unwrap(), vec![]);
-        assert_eq!(decode_skills(&encode_skills(&[])).unwrap(), vec![]);
+        assert_eq!(decode_agents(&encode_agents(&agents).unwrap()).unwrap(), agents);
+        assert_eq!(decode_skills(&encode_skills(&skills).unwrap()).unwrap(), skills);
+        assert_eq!(decode_agents(&encode_agents(&[]).unwrap()).unwrap(), vec![]);
+        assert_eq!(decode_skills(&encode_skills(&[]).unwrap()).unwrap(), vec![]);
     }
 
     #[test]
     fn head_round_trip() {
         let h = EvtcHeader { build: *b"20240101", revision: 1, boss_id: 0x4321, tail: 0x7f };
-        let (h2, t) = decode_head(&encode_head(&h, &[1, 2, 3])).unwrap();
+        let (h2, t) = decode_head(&encode_head(&h, &[1, 2, 3]).unwrap()).unwrap();
         assert_eq!((h2, t), (h.clone(), vec![1, 2, 3]));
-        let (_, t) = decode_head(&encode_head(&h, &[])).unwrap();
+        let (_, t) = decode_head(&encode_head(&h, &[]).unwrap()).unwrap();
         assert!(t.is_empty());
     }
 
@@ -677,14 +684,14 @@ mod tests {
     #[test]
     fn unknown_column_ignored() {
         let ev = events(100);
-        let b = rewrite(&encode_events(&ev), None, Some(("future", &[1, 2, 3])));
+        let b = rewrite(&encode_events(&ev).unwrap(), None, Some(("future", &[1, 2, 3])));
         assert_eq!(decode_events(&b).unwrap(), ev);
     }
 
     #[test]
     fn missing_required_column_errors() {
         let ev = events(100);
-        let b = rewrite(&encode_events(&ev), Some("skillid"), None);
+        let b = rewrite(&encode_events(&ev).unwrap(), Some("skillid"), None);
         match decode_events(&b) {
             Err(FormatError::Corrupt(m)) => assert!(m.contains("skillid"), "{m}"),
             other => panic!("expected Corrupt, got {other:?}"),
@@ -693,7 +700,7 @@ mod tests {
 
     #[test]
     fn hostile_bytes_never_panic() {
-        let b = encode_events(&events(20));
+        let b = encode_events(&events(20)).unwrap();
         for n in 0..b.len() {
             assert!(decode_events(&b[..n]).is_err());
         }

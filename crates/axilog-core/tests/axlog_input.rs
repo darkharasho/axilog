@@ -22,7 +22,7 @@ fn fixtures() -> Vec<PathBuf> {
 
 fn to_axlog(z: &[u8], meta: Meta) -> Vec<u8> {
     let evtc = inflate_zevtc(z).unwrap();
-    write_axlog(&from_evtc_bytes(&evtc, meta).unwrap())
+    write_axlog(&from_evtc_bytes(&evtc, meta).unwrap()).unwrap()
 }
 
 #[test]
@@ -96,7 +96,7 @@ fn empty_evtc_axlog() {
     b.push(0);
     b.extend_from_slice(&0u32.to_le_bytes());
     b.extend_from_slice(&0u32.to_le_bytes());
-    let ax = write_axlog(&from_evtc_bytes(&b, Meta::default()).unwrap());
+    let ax = write_axlog(&from_evtc_bytes(&b, Meta::default()).unwrap()).unwrap();
     let raw = decode_raw(&ax).unwrap();
     assert_eq!(raw.log_start_ms(), 0);
     assert!(raw.events.is_empty() && raw.agents.is_empty() && raw.skills.is_empty());

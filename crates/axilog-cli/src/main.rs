@@ -251,7 +251,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ..Default::default()
             };
             let file = axlog_format::from_evtc_bytes(&axilog_core::evtc::inflate_zevtc(&bytes)?, meta)?;
-            let out = axlog_format::write_axlog(&file);
+            let out = axlog_format::write_axlog(&file)?;
             write_atomic(&out_path, &out)?;
             eprintln!("wrote {}", out_path.display());
         }

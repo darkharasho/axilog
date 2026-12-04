@@ -34,6 +34,9 @@ pub enum Codec {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Section {
     pub id: SectionId,
+    /// How the section is stored. A section holding zstd columns (tag 14) must stay
+    /// [`Codec::None`], so a rewrite keeps the codec a section was read with.
+    pub codec: Codec,
     pub data: Vec<u8>,
 }
 
@@ -66,20 +69,25 @@ pub fn is_axlog(bytes: &[u8]) -> bool {
     bytes.starts_with(&MAGIC)
 }
 
-pub fn write_container(sections: &[(SectionId, Codec, &[u8])]) -> Vec<u8> {
-    let stored: Vec<Vec<u8>> = sections
+/// Write a container. Fails only if zstd fails or there are more than `u32::MAX` sections.
+pub fn write_container(sections: &[(SectionId, Codec, &[u8])]) -> Result<Vec<u8>, FormatError> {
+    let count = u32::try_from(sections.len())
+        .map_err(|_| FormatError::Write(format!("{} sections", sections.len())))?;
+    let stored: Vec<Cow<'_, [u8]>> = sections
         .iter()
-        .map(|(_, codec, data)| match codec {
-            Codec::None => data.to_vec(),
-            Codec::Zstd => zstd::bulk::compress(data, ZSTD_LEVEL).expect("zstd compress to memory"),
+        .map(|(id, codec, data)| match codec {
+            Codec::None => Ok(Cow::Borrowed(*data)),
+            Codec::Zstd => zstd::bulk::compress(data, ZSTD_LEVEL).map(Cow::Owned).map_err(|e| {
+                FormatError::Write(format!("section {}: zstd: {e}", name(*id)))
+            }),
         })
-        .collect();
+        .collect::<Result<_, _>>()?;
     let mut out = Vec::new();
     out.extend_from_slice(&MAGIC);
     out.extend_from_slice(&VERSION.0.to_le_bytes());
     out.extend_from_slice(&VERSION.1.to_le_bytes());
     out.extend_from_slice(&0u32.to_le_bytes());
-    out.extend_from_slice(&(sections.len() as u32).to_le_bytes());
+    out.extend_from_slice(&count.to_le_bytes());
     let mut offset = (HEADER_LEN + ENTRY_LEN * sections.len()) as u64;
     for ((id, codec, data), s) in sections.iter().zip(&stored) {
         out.extend_from_slice(id);
@@ -93,7 +101,7 @@ pub fn write_container(sections: &[(SectionId, Codec, &[u8])]) -> Vec<u8> {
     for s in &stored {
         out.extend_from_slice(s);
     }
-    out
+    Ok(out)
 }
 
 fn u16_at(b: &[u8], at: usize) -> Option<u16> {
@@ -278,6 +286,7 @@ mod tests {
             (*b"META", Codec::None, b"hello meta"),
             (*b"EVNT", Codec::Zstd, &big),
         ])
+        .unwrap()
     }
 
     fn patch(b: &mut [u8], at: usize, v: &[u8]) {
@@ -301,7 +310,8 @@ mod tests {
             (*b"META", Codec::None, b"m"),
             (*b"ZZZZ", Codec::Zstd, b"future stuff"),
             (*b"EVNT", Codec::None, b"e"),
-        ]);
+        ])
+        .unwrap();
         let c = read_container(&f).unwrap();
         assert_eq!(c.section(*b"ZZZZ").unwrap().unwrap(), b"future stuff");
         assert_eq!(c.section(*b"META").unwrap().unwrap(), b"m");
@@ -379,7 +389,8 @@ mod tests {
         let f = write_container(&[
             (*b"VIEW", Codec::None, b"one"),
             (*b"VIEW", Codec::None, b"two"),
-        ]);
+        ])
+        .unwrap();
         match read_container(&f).unwrap_err() {
             FormatError::Corrupt(m) => assert!(m.contains("VIEW"), "{m}"),
             e => panic!("{e:?}"),
@@ -431,13 +442,13 @@ mod tests {
         let ids: Vec<[u8; 4]> = (0..n).map(|i| i.to_le_bytes()).collect();
         let secs: Vec<(SectionId, Codec, &[u8])> =
             ids.iter().map(|id| (*id, Codec::None, &b""[..])).collect();
-        let f = write_container(&secs);
+        let f = write_container(&secs).unwrap();
         let t = std::time::Instant::now();
         assert_eq!(read_container(&f).unwrap().ids().count(), n as usize);
         // The last id repeats the first: still caught.
         let mut dup = secs.clone();
         dup.push((ids[0], Codec::None, b""));
-        let f = write_container(&dup);
+        let f = write_container(&dup).unwrap();
         assert!(corrupt_msg(&f).contains("duplicate"));
         assert!(t.elapsed() < std::time::Duration::from_secs(5), "{:?}", t.elapsed());
     }

@@ -101,14 +101,14 @@ fixed_bytes!(8, TAG_BYTES8);
 
 /// Builds a column table.
 pub struct ColumnWriter {
-    rows: u32,
+    rows: usize,
     cols: Vec<(String, u8, Vec<u8>)>,
     zstd_level: Option<i32>,
 }
 
 impl ColumnWriter {
     pub fn new(rows: usize) -> Self {
-        Self { rows: rows as u32, cols: Vec::new(), zstd_level: None }
+        Self { rows, cols: Vec::new(), zstd_level: None }
     }
 
     /// Write every fixed-width column as its own zstd frame ([`TAG_ZSTD`]). Blob columns stay
@@ -128,7 +128,7 @@ impl ColumnWriter {
         for v in vals {
             v.put(&mut data);
         }
-        debug_assert_eq!(data.len(), self.rows as usize * T::WIDTH);
+        debug_assert_eq!(data.len(), self.rows * T::WIDTH);
         self.push(name, T::TAG, data);
     }
 
@@ -138,7 +138,7 @@ impl ColumnWriter {
         for v in vals {
             data.extend_from_slice(v.as_slice());
         }
-        debug_assert_eq!(data.len(), self.rows as usize * T::WIDTH);
+        debug_assert_eq!(data.len(), self.rows * T::WIDTH);
         self.push(name, T::TAG, data);
     }
 
@@ -147,11 +147,15 @@ impl ColumnWriter {
         self.push(name, TAG_BLOB, data.to_vec());
     }
 
-    pub fn finish(mut self) -> Vec<u8> {
+    /// Serialize the table. Fails if there are more than `u32::MAX` rows or zstd fails.
+    pub fn finish(mut self) -> Result<Vec<u8>, FormatError> {
+        let rows = u32::try_from(self.rows)
+            .map_err(|_| FormatError::Write(format!("{} rows is over the u32 limit", self.rows)))?;
         if let Some(level) = self.zstd_level {
-            for (_, tag, data) in &mut self.cols {
+            for (name, tag, data) in &mut self.cols {
                 if tag_width(*tag).is_some() {
-                    let frame = zstd::bulk::compress(data, level).expect("zstd compress to memory");
+                    let frame = zstd::bulk::compress(data, level)
+                        .map_err(|e| FormatError::Write(format!("column {name}: zstd: {e}")))?;
                     let mut z = Vec::with_capacity(9 + frame.len());
                     z.push(*tag);
                     z.extend_from_slice(&(data.len() as u64).to_le_bytes());
@@ -162,7 +166,7 @@ impl ColumnWriter {
             }
         }
         let mut out = Vec::new();
-        out.extend_from_slice(&self.rows.to_le_bytes());
+        out.extend_from_slice(&rows.to_le_bytes());
         out.extend_from_slice(&(self.cols.len() as u16).to_le_bytes());
         for (name, tag, data) in &self.cols {
             out.push(name.len() as u8);
@@ -173,7 +177,7 @@ impl ColumnWriter {
         for (_, _, data) in &self.cols {
             out.extend_from_slice(data);
         }
-        out
+        Ok(out)
     }
 }
 
@@ -435,13 +439,13 @@ mod tests {
         // Row count far larger than data.
         let mut w = ColumnWriter::new(1);
         w.scalars::<u64>("a", [7]);
-        let mut b = w.finish();
+        let mut b = w.finish().unwrap();
         b[0..4].copy_from_slice(&u32::MAX.to_le_bytes());
         assert!(ColumnReader::parse(&b).is_err());
         // Column length past end.
         let mut w = ColumnWriter::new(1);
         w.scalars::<u8>("a", [7]);
-        let b = w.finish();
+        let b = w.finish().unwrap();
         assert!(ColumnReader::parse(&b[..b.len() - 1]).is_err());
         assert!(ColumnReader::parse(&[]).is_err());
         // Every truncation is an error or ok, never a panic.
@@ -461,7 +465,7 @@ mod tests {
         w.scalars("b", b.iter().copied());
         w.bytes("c", c.iter().copied());
         w.blob("blob", b"kept plain");
-        (a, b, c, w.finish())
+        (a, b, c, w.finish().unwrap())
     }
 
     #[test]
@@ -630,5 +634,11 @@ mod tests {
         }
         // Even when the duplicate is an unknown tag.
         assert!(ColumnReader::parse(&with_extra(4, "a", 200, &[1])).is_err());
+    }
+
+    #[test]
+    fn too_many_rows_is_a_write_error() {
+        let w = ColumnWriter::new(u32::MAX as usize + 1);
+        assert!(matches!(w.finish(), Err(FormatError::Write(_))));
     }
 }

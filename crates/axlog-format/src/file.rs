@@ -6,8 +6,8 @@ use crate::error::FormatError;
 use crate::evtc::{parse_evtc, render_evtc, Evtc, EvtcAgent, EvtcHeader, EvtcSkill};
 use crate::meta::{decode_meta, encode_meta, Meta, META_ID};
 use crate::tables::{
-    agents_from, encode_agents, encode_events, encode_head, encode_skills, head_from,
-    skills_from, EventColumns,
+    agents_from, encode_agents, encode_events, encode_events_with, encode_head, encode_skills,
+    head_from, skills_from, EventColumns,
 };
 use std::borrow::Cow;
 
@@ -39,40 +39,83 @@ pub fn to_evtc_bytes(f: &AxlogFile) -> Vec<u8> {
 }
 
 /// Serialize to `.axlog` bytes. Section order: `META`, `HEAD`, `AGNT`, `SKIL`, `EVNT`, then
-/// `extra`. Every section is zstd-compressed, except `EVNT`, whose columns are each their own
-/// zstd frame.
+/// `extra`, each with its own codec. Every section is zstd-compressed, except `EVNT`, whose
+/// columns are each their own zstd frame.
 ///
-/// # Panics
-/// If an `extra` section uses one of the five reserved ids, or two `extra` sections share an
-/// id. Both are programmer errors; section ids are unique within a file.
-pub fn write_axlog(f: &AxlogFile) -> Vec<u8> {
+/// If that layout would be over the reader's inflation budget (64 times the file size, floor
+/// 1 MiB: only possible when the data compresses more than 64:1, such as a long run of
+/// identical events), the file is written uncompressed instead: every section codec 0 and
+/// `EVNT` as plain columns, which always fits.
+///
+/// # Errors
+/// [`FormatError::Write`] if an `extra` section uses one of the five reserved ids, two `extra`
+/// sections share an id, a table has more than `u32::MAX` rows, zstd fails, or the output
+/// would still be refused by [`read_axlog`] (an `extra` section alone over the budget).
+pub fn write_axlog(f: &AxlogFile) -> Result<Vec<u8>, FormatError> {
+    let id_name = |id: &SectionId| String::from_utf8_lossy(id).into_owned();
     for (i, s) in f.extra.iter().enumerate() {
-        assert!(
-            !f.extra[..i].iter().any(|o| o.id == s.id),
-            "duplicate extra section id {}",
-            String::from_utf8_lossy(&s.id)
-        );
-        assert!(
-            !RESERVED.contains(&s.id),
-            "extra section id {} is reserved",
-            String::from_utf8_lossy(&s.id)
-        );
+        if RESERVED.contains(&s.id) {
+            return Err(FormatError::Write(format!(
+                "extra section id {} is reserved",
+                id_name(&s.id)
+            )));
+        }
+        if f.extra[..i].iter().any(|o| o.id == s.id) {
+            return Err(FormatError::Write(format!(
+                "duplicate extra section id {}",
+                id_name(&s.id)
+            )));
+        }
     }
     let meta = encode_meta(&f.meta);
-    let head = encode_head(&f.evtc.header, &f.evtc.trailing);
-    let agnt = encode_agents(&f.evtc.agents);
-    let skil = encode_skills(&f.evtc.skills);
-    let evnt = encode_events(&f.evtc.events);
+    let head = encode_head(&f.evtc.header, &f.evtc.trailing)?;
+    let agnt = encode_agents(&f.evtc.agents)?;
+    let skil = encode_skills(&f.evtc.skills)?;
+    let out = layout(f, [&meta, &head, &agnt, &skil], &encode_events(&f.evtc.events)?, true)?;
+    let first = match fits(&out) {
+        Ok(()) => return Ok(out),
+        Err(e) => e,
+    };
+    let out = layout(f, [&meta, &head, &agnt, &skil], &encode_events_with(&f.evtc.events, false)?, false)?;
+    fits(&out).map_err(|e| {
+        FormatError::Write(format!(
+            "output would not read back, compressed ({first}) or not ({e})"
+        ))
+    })?;
+    Ok(out)
+}
+
+/// Lay out the container: the four small sections zstd-coded when `compress` (else codec 0),
+/// `EVNT` always codec 0, then the extras with their own codecs.
+fn layout(
+    f: &AxlogFile,
+    [meta, head, agnt, skil]: [&[u8]; 4],
+    evnt: &[u8],
+    compress: bool,
+) -> Result<Vec<u8>, FormatError> {
+    let small = if compress { Codec::Zstd } else { Codec::None };
     let mut sections: Vec<(SectionId, Codec, &[u8])> = vec![
-        (META_ID, Codec::Zstd, &meta),
-        (HEAD_ID, Codec::Zstd, &head),
-        (AGNT_ID, Codec::Zstd, &agnt),
-        (SKIL_ID, Codec::Zstd, &skil),
-        // Already compressed column by column; see `encode_events`.
-        (EVNT_ID, Codec::None, &evnt),
+        (META_ID, small, meta),
+        (HEAD_ID, small, head),
+        (AGNT_ID, small, agnt),
+        (SKIL_ID, small, skil),
+        // Compressed column by column, or stored plain; see `encode_events`.
+        (EVNT_ID, Codec::None, evnt),
     ];
-    sections.extend(f.extra.iter().map(|s| (s.id, Codec::Zstd, s.data.as_slice())));
+    sections.extend(f.extra.iter().map(|s| (s.id, s.codec, s.data.as_slice())));
     write_container(&sections)
+}
+
+/// Check written bytes against the reader's size rules: the container's directory and the
+/// tables' zstd columns against the file's inflation budget. Reads directories only.
+fn fits(out: &[u8]) -> Result<(), FormatError> {
+    let c = read_container(out)?;
+    let mut budget = c.spare_budget();
+    for id in [HEAD_ID, AGNT_ID, SKIL_ID, EVNT_ID] {
+        let data = section_bytes(&c, id)?;
+        table(&c, id, &data, &mut budget)?;
+    }
+    Ok(())
 }
 
 /// A `.axlog` file with every section decoded except the events, which are kept as checked
@@ -151,17 +194,28 @@ fn read_tables(c: &Container<'_>) -> Result<AxlogTables, FormatError> {
     Ok(AxlogTables { meta, header, agents, skills, trailing, events })
 }
 
-/// Decode a whole `.axlog` file.
+/// Decode a whole `.axlog` file. Unknown sections are kept in [`AxlogFile::extra`] with their
+/// codec, except sections stored with a codec this version does not know, which are dropped.
+/// Unknown columns inside the known tables are not kept, so a `read_axlog` -> [`write_axlog`]
+/// round trip drops them and writes version 1.0.
 pub fn read_axlog(bytes: &[u8]) -> Result<AxlogFile, FormatError> {
     let c = read_container(bytes)?;
     let t = read_tables(&c)?;
     let events = t.events.to_vec();
     let mut extra = Vec::new();
     for id in c.ids() {
-        if !RESERVED.contains(&id) {
-            let data = c.section(id)?.unwrap_or_default();
-            extra.push(Section { id, data });
+        if RESERVED.contains(&id) {
+            continue;
         }
+        let codec = match c.codec(id) {
+            Some(0) => Codec::None,
+            Some(1) => Codec::Zstd,
+            // A codec from a later version: this reader cannot decode the section, so it
+            // skips it, like any section it does not know.
+            _ => continue,
+        };
+        let data = c.section(id)?.unwrap_or_default();
+        extra.push(Section { id, codec, data });
     }
     let AxlogTables { meta, header, agents, skills, trailing, .. } = t;
     Ok(AxlogFile { meta, evtc: Evtc { header, agents, skills, events, trailing }, extra })

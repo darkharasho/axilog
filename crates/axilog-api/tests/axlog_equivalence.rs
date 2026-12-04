@@ -19,7 +19,7 @@ fn fixtures() -> Vec<std::path::PathBuf> {
 fn to_axlog(zevtc: &[u8]) -> Vec<u8> {
     let evtc = axilog_core::evtc::inflate_zevtc(zevtc).expect("inflate");
     let f = axlog_format::from_evtc_bytes(&evtc, axlog_format::Meta::default()).expect("convert");
-    axlog_format::write_axlog(&f)
+    axlog_format::write_axlog(&f).expect("write_axlog")
 }
 
 #[test]

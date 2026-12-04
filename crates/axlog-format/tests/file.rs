@@ -68,7 +68,7 @@ fn meta() -> Meta {
 fn evtc_bytes_round_trip() {
     let b = synthetic_evtc();
     let f = from_evtc_bytes(&b, meta()).unwrap();
-    let back = read_axlog(&write_axlog(&f)).unwrap();
+    let back = read_axlog(&write_axlog(&f).unwrap()).unwrap();
     assert_eq!(back.meta, meta());
     assert_eq!(to_evtc_bytes(&back), b);
 }
@@ -76,7 +76,7 @@ fn evtc_bytes_round_trip() {
 #[test]
 fn tables_match_whole_file_read() {
     let f = from_evtc_bytes(&synthetic_evtc(), meta()).unwrap();
-    let bytes = write_axlog(&f);
+    let bytes = write_axlog(&f).unwrap();
     let t = read_axlog_tables(&bytes).unwrap();
     assert_eq!(t.meta, f.meta);
     assert_eq!(t.header, f.evtc.header);
@@ -114,7 +114,7 @@ fn zstd_columns_refused_inside_compressed_section() {
     evnt.extend_from_slice(&blob);
 
     // Real HEAD/AGNT/SKIL from a valid file, re-wrapped with the hostile EVNT.
-    let good = write_axlog(&from_evtc_bytes(&synthetic_evtc(), meta()).unwrap());
+    let good = write_axlog(&from_evtc_bytes(&synthetic_evtc(), meta()).unwrap()).unwrap();
     let c = axlog_format::read_container(&good).unwrap();
     let sec = |id: [u8; 4]| c.section(id).unwrap().unwrap();
     let (head, agnt, skil) = (sec(*b"HEAD"), sec(*b"AGNT"), sec(*b"SKIL"));
@@ -123,7 +123,8 @@ fn zstd_columns_refused_inside_compressed_section() {
         (*b"AGNT", Codec::Zstd, &agnt),
         (*b"SKIL", Codec::Zstd, &skil),
         (*b"EVNT", Codec::Zstd, &evnt),
-    ]);
+    ])
+    .unwrap();
     assert!((file.len() as u64) * 64 < raw_len, "budget must be well under the claim");
     for result in [read_axlog(&file).map(|_| ()), read_axlog_tables(&file).map(|_| ())] {
         match result {
@@ -141,7 +142,8 @@ fn zstd_columns_refused_inside_compressed_section() {
         (*b"AGNT", Codec::Zstd, &agnt),
         (*b"SKIL", Codec::Zstd, &skil),
         (*b"EVNT", Codec::None, &evnt),
-    ]);
+    ])
+    .unwrap();
     match read_axlog_tables(&file0).map(|_| ()) {
         Err(FormatError::Corrupt(m)) => assert!(!m.contains("budget"), "{m}"),
         other => panic!("expected Corrupt, got {other:?}"),
@@ -150,18 +152,19 @@ fn zstd_columns_refused_inside_compressed_section() {
 
 #[test]
 fn extra_sections_preserved() {
+    use axlog_format::Codec;
     let mut f = from_evtc_bytes(&synthetic_evtc(), meta()).unwrap();
-    let view = Section { id: *b"VIEW", data: b"{\"live\":true}".to_vec() };
-    let zzzz = Section { id: *b"ZZZZ", data: vec![0, 1, 2, 255] };
+    let view = Section { id: *b"VIEW", codec: Codec::Zstd, data: b"{\"live\":true}".to_vec() };
+    let zzzz = Section { id: *b"ZZZZ", codec: Codec::None, data: vec![0, 1, 2, 255] };
     f.extra = vec![view, zzzz];
-    let back = read_axlog(&write_axlog(&f)).unwrap();
+    let back = read_axlog(&write_axlog(&f).unwrap()).unwrap();
     assert_eq!(back.extra, f.extra);
 }
 
 #[test]
 fn read_meta_skips_events() {
     let f = from_evtc_bytes(&synthetic_evtc(), meta()).unwrap();
-    let mut bytes = write_axlog(&f);
+    let mut bytes = write_axlog(&f).unwrap();
     let last = bytes.len() - 1; // EVNT is stored last
     bytes[last] ^= 0xff;
     assert_eq!(read_meta(&bytes).unwrap(), meta());
@@ -182,13 +185,13 @@ fn empty_evtc_round_trips() {
     };
     let b = render_evtc(&e);
     let f = from_evtc_bytes(&b, Meta::default()).unwrap();
-    assert_eq!(to_evtc_bytes(&read_axlog(&write_axlog(&f)).unwrap()), b);
+    assert_eq!(to_evtc_bytes(&read_axlog(&write_axlog(&f).unwrap()).unwrap()), b);
 }
 
 #[test]
 fn missing_core_section_is_corrupt() {
     use axlog_format::{write_container, Codec};
-    let bytes = write_container(&[(*b"META", Codec::None, b"{}")]);
+    let bytes = write_container(&[(*b"META", Codec::None, b"{}")]).unwrap();
     match read_axlog(&bytes).unwrap_err() {
         FormatError::Corrupt(m) => assert!(m.contains("HEAD"), "{m}"),
         e => panic!("{e:?}"),
@@ -199,7 +202,7 @@ fn missing_core_section_is_corrupt() {
 fn missing_meta_reads_default() {
     use axlog_format::{write_container, Codec};
     let f = from_evtc_bytes(&synthetic_evtc(), meta()).unwrap();
-    let full = write_axlog(&f);
+    let full = write_axlog(&f).unwrap();
     let c = axlog_format::read_container(&full).unwrap();
     // Keep each section's codec: EVNT holds zstd columns, which only read in a codec-0 section.
     let secs: Vec<(axlog_format::SectionId, Codec, Vec<u8>)> = c
@@ -211,28 +214,83 @@ fn missing_meta_reads_default() {
         })
         .collect();
     let refs: Vec<_> = secs.iter().map(|(i, k, d)| (*i, *k, d.as_slice())).collect();
-    let bytes = write_container(&refs);
+    let bytes = write_container(&refs).unwrap();
     assert_eq!(read_meta(&bytes).unwrap(), Meta::default());
     let back = read_axlog(&bytes).unwrap();
     assert_eq!(back.meta, Meta::default());
     assert_eq!(to_evtc_bytes(&back), synthetic_evtc());
 }
 
-#[test]
-#[should_panic(expected = "reserved")]
-fn reserved_extra_id_panics() {
-    let mut f: AxlogFile = from_evtc_bytes(&synthetic_evtc(), meta()).unwrap();
-    f.extra.push(Section { id: *b"EVNT", data: vec![] });
-    let _ = write_axlog(&f);
+fn write_error(f: &AxlogFile) -> String {
+    match write_axlog(f) {
+        Err(FormatError::Write(m)) => m,
+        Err(e) => panic!("expected Write, got {e:?}"),
+        Ok(_) => panic!("expected Write, got Ok"),
+    }
 }
 
 #[test]
-#[should_panic(expected = "duplicate")]
-fn duplicate_extra_ids_panic() {
+fn reserved_extra_id_is_an_error() {
+    use axlog_format::Codec;
     let mut f: AxlogFile = from_evtc_bytes(&synthetic_evtc(), meta()).unwrap();
-    f.extra.push(Section { id: *b"VIEW", data: vec![1] });
-    f.extra.push(Section { id: *b"VIEW", data: vec![2] });
-    let _ = write_axlog(&f);
+    f.extra.push(Section { id: *b"EVNT", codec: Codec::Zstd, data: vec![] });
+    let m = write_error(&f);
+    assert!(m.contains("reserved") && m.contains("EVNT"), "{m}");
+}
+
+#[test]
+fn duplicate_extra_ids_are_an_error() {
+    use axlog_format::Codec;
+    let mut f: AxlogFile = from_evtc_bytes(&synthetic_evtc(), meta()).unwrap();
+    f.extra.push(Section { id: *b"VIEW", codec: Codec::Zstd, data: vec![1] });
+    f.extra.push(Section { id: *b"VIEW", codec: Codec::Zstd, data: vec![2] });
+    let m = write_error(&f);
+    assert!(m.contains("duplicate") && m.contains("VIEW"), "{m}");
+}
+
+#[test]
+fn extra_section_over_budget_is_an_error() {
+    use axlog_format::Codec;
+    // 50 MB of zeros as a zstd extra: no layout of the core sections can make room for it.
+    let mut f: AxlogFile = from_evtc_bytes(&synthetic_evtc(), meta()).unwrap();
+    f.extra.push(Section { id: *b"BIGG", codec: Codec::Zstd, data: vec![0; 50 << 20] });
+    assert!(write_error(&f).contains("budget"));
+}
+
+#[test]
+fn extra_sections_keep_their_codec() {
+    use axlog_format::columns::ColumnWriter;
+    use axlog_format::Codec;
+    // A future table section with zstd columns must stay codec 0 through a rewrite, or a
+    // reader that knows it would refuse it as nested compression.
+    let mut w = ColumnWriter::new(1000);
+    w.zstd_columns(3);
+    w.scalars::<u32>("x", 0..1000);
+    let table = w.finish().unwrap();
+    let mut f = from_evtc_bytes(&synthetic_evtc(), meta()).unwrap();
+    f.extra.push(Section { id: *b"SQAD", codec: Codec::None, data: table.clone() });
+    f.extra.push(Section { id: *b"VIEW", codec: Codec::Zstd, data: b"{}".to_vec() });
+    let bytes = write_axlog(&f).unwrap();
+    let back = read_axlog(&bytes).unwrap();
+    assert_eq!(back.extra, f.extra);
+    let again = write_axlog(&back).unwrap();
+    let c = axlog_format::read_container(&again).unwrap();
+    assert_eq!(c.codec(*b"SQAD"), Some(0));
+    assert_eq!(c.codec(*b"VIEW"), Some(1));
+}
+
+#[test]
+fn extra_section_with_unknown_codec_is_skipped() {
+    // A later version's codec on a section this reader does not need: skipped, not fatal.
+    let good = write_axlog(&from_evtc_bytes(&synthetic_evtc(), meta()).unwrap()).unwrap();
+    let mut bytes = rewrap(&good, &[(*b"NEWC", axlog_format::Codec::None, b"opaque")]);
+    let c = axlog_format::read_container(&bytes).unwrap();
+    let k = c.ids().position(|id| &id == b"NEWC").unwrap();
+    bytes[20 + 33 * k + 4] = 7; // the entry's codec byte
+    assert!(read_axlog_tables(&bytes).is_ok());
+    let back = read_axlog(&bytes).unwrap();
+    assert!(back.extra.is_empty(), "{:?}", back.extra);
+    assert_eq!(to_evtc_bytes(&back), synthetic_evtc());
 }
 
 /// `n` all-zero events: each `EVNT` column compresses to a few bytes.
@@ -269,7 +327,7 @@ fn rewrap(file: &[u8], extra: &[(axlog_format::SectionId, axlog_format::Codec, &
         .collect();
     let mut refs: Vec<_> = secs.iter().map(|(i, k, d)| (*i, *k, d.as_slice())).collect();
     refs.extend_from_slice(extra);
-    axlog_format::write_container(&refs)
+    axlog_format::write_container(&refs).unwrap()
 }
 
 #[test]
@@ -279,7 +337,7 @@ fn zstd_columns_share_the_file_inflation_budget() {
     // budget is the 1 MiB floor. A 500 KB zero-filled extra section (a tiny zstd frame)
     // fits the container on its own, and EVNT fits a per-table cap on its own, but the two
     // together are over the file's budget.
-    let base = write_axlog(&from_evtc_bytes(&zero_events_evtc(10_000), Meta::default()).unwrap());
+    let base = write_axlog(&from_evtc_bytes(&zero_events_evtc(10_000), Meta::default()).unwrap()).unwrap();
     assert!(read_axlog_tables(&base).is_ok());
     let pad = vec![0u8; 500_000];
     let small = vec![0u8; 100_000];
@@ -295,3 +353,15 @@ fn zstd_columns_share_the_file_inflation_budget() {
     }
 }
 
+
+#[test]
+fn over_budget_layout_falls_back_to_uncompressed() {
+    // 100k identical events: 6.4 MB of EVNT columns that zstd shrinks to a few KB, far past
+    // the 64x budget. The writer must still produce a file its own reader accepts.
+    let evtc = zero_events_evtc(100_000);
+    let f = from_evtc_bytes(&evtc, meta()).unwrap();
+    let bytes = write_axlog(&f).unwrap();
+    let back = read_axlog(&bytes).expect("writer output must read back");
+    assert_eq!(to_evtc_bytes(&back), evtc);
+    assert!(read_axlog_tables(&bytes).is_ok());
+}
