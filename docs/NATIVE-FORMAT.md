@@ -1268,7 +1268,8 @@ succeeds). Output for inputs without it is unchanged.
   a leave ends the member's role (a commander who leaves stops being commander), with one
   exception: an invited role (protocol values 3 and 7) can exist outside a span, so a member
   who was only ever invited has a role and no span. A role otherwise runs until the next role
-  change, a leave, or the end of the log.
+  change, a leave, or the end of the log. A leave clears the role, so like subgroup, a rejoin
+  has no role until a new role row arrives.
 - Every interval is clamped to the log's last event time, and an interval that would be empty
   is dropped.
 - `roles[].role`: `applied`, `lieutenant`, `invited`, `member`, `commander`, or `unknown`.

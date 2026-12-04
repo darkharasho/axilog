@@ -120,6 +120,7 @@ fn build_member(rows: &[&SquadRow], log_end_ms: u64) -> (Vec<SpanOut>, Vec<Subgr
                 in_squad = false;
                 ready = false;
                 sub = None;
+                role = None;
             }
             KIND_SUBGROUP => sub = (r.value != 0).then_some(r.value),
             KIND_ROLE => role = (r.value != 0).then_some(r.value),
@@ -146,7 +147,8 @@ fn build_member(rows: &[&SquadRow], log_end_ms: u64) -> (Vec<SpanOut>, Vec<Subgr
 /// exist only while the member is in the squad, so a gap between two stays has none and a
 /// leave ends them. The one exception is an invited role (protocol values 3 and 7), which
 /// can exist with no span: an invited member has a role and no span. A role runs until the
-/// next role row, a role of 0, a leave (unless invited), or the end of the log. Every
+/// next role row, a role of 0, a leave, or the end of the log; a leave clears the role, so a
+/// rejoin has no role until a new role row arrives. Every
 /// interval is clamped to `log_end_ms` and an empty one is dropped. Rows are applied in
 /// time order, ties in stored order. Members who share an account get the same entity.
 pub fn build_squad(roster: &SquadRoster, entities: &[EntityOut], log_end_ms: u64) -> SquadBlock {

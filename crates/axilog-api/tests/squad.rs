@@ -61,6 +61,7 @@ fn roster(t0: u64, end: u64, a: &(u64, String, String), b: &(u64, String, String
             row(t0 + 5000, 1, KIND_LEAVE, 0),
             row(t0 + 8000, 1, KIND_JOIN, 0),
             row(t0 + 8000, 1, KIND_SUBGROUP, 3),
+            row(t0 + 8000, 1, KIND_ROLE, 4),
             row(t0 + 100, SQUAD_WIDE, KIND_READY_CHECK, 1),
             row(t0 + 200, SQUAD_WIDE, KIND_READY_CHECK, 0),
             row(end - 500, SQUAD_WIDE, KIND_READY_CHECK, 1),
@@ -100,7 +101,7 @@ fn squad_block_reports_spans_subgroups_roles_ready_and_checks() {
     assert_eq!(
         m[1]["roles"],
         json!([{"role": "member", "start_ms": t0, "end_ms": t0 + 5000}, {"role": "member", "start_ms": t0 + 8000, "end_ms": end}]),
-        "a role is clipped to membership, so the gap splits it"
+        "a leave ends the role and the rejoin's role row starts a new one"
     );
 
     // Not in range: no entity, still reported. Only ever invited: a role, but never a span.
@@ -236,6 +237,28 @@ fn a_commander_who_leaves_stops_being_commander() {
         b["roles"],
         json!([{"role": "invited", "start_ms": t0, "end_ms": t0 + 500}, {"role": "member", "start_ms": t0 + 500, "end_ms": end}])
     );
+}
+
+#[test]
+fn a_commander_who_rejoins_without_a_role_row_has_no_role() {
+    let (sq, t0, end) = facts();
+    let m = |a: &(u64, String, String)| SquadMember { account: a.1.clone(), character: a.2.clone(), guid: None };
+    let r = SquadRoster {
+        members: vec![m(&sq[0])],
+        rows: vec![
+            row(t0, 0, KIND_JOIN, 0),
+            row(t0, 0, KIND_ROLE, 5),
+            row(t0 + 1000, 0, KIND_LEAVE, 0),
+            row(t0 + 2000, 0, KIND_JOIN, 0),
+        ],
+    };
+    let doc = native(&with_squad(encode_squad(&r).unwrap(), Codec::Zstd));
+    let a = &doc["squad"]["members"][0];
+    assert_eq!(
+        a["spans"],
+        json!([{"start_ms": t0, "end_ms": t0 + 1000}, {"start_ms": t0 + 2000, "end_ms": end}])
+    );
+    assert_eq!(a["roles"], json!([{"role": "commander", "start_ms": t0, "end_ms": t0 + 1000}]));
 }
 
 #[test]
