@@ -468,6 +468,20 @@ pub struct Metrics { pub players: Vec<PlayerMetrics>, pub timeline: Timeline,
     pub log_skill_names: BTreeMap<u32, String> }
 
 pub fn analyze(enc: &Encounter, raw: &RawLog) -> Metrics {
+    analyze_with_registry(enc, raw, &damage::InstidRegistry::build(raw))
+}
+
+/// [`analyze`] against a caller-supplied, already-built
+/// [`damage::InstidRegistry`]. The registry is a pure function of `raw`, so
+/// a caller that also runs registry-hungry optional passes (`damage_mods`,
+/// `entity_series`, `squad_buffs`, ...) can build it once and hand the same
+/// one to every pass -- output-identical to [`analyze`], minus the
+/// redundant full scans of `raw.events`.
+pub fn analyze_with_registry(
+    enc: &Encounter,
+    raw: &RawLog,
+    registry: &damage::InstidRegistry,
+) -> Metrics {
     // MPERF Task 2: the ONE `InstidRegistry` for this whole analysis.
     //
     // `damage::InstidRegistry::build` is a pure function of `raw` -- a full
@@ -485,7 +499,8 @@ pub fn analyze(enc: &Encounter, raw: &RawLog) -> Metrics {
     // registry, for SDK, standalone (`replay`/`missiles`) and test callers
     // that have no registry in hand; `analyze()` deliberately calls the
     // `_with_registry` variants instead.
-    let registry = damage::InstidRegistry::build(raw);
+    // (Built by the caller since the one-call-parse change -- see
+    // `analyze_with_registry`.)
     // A friendly account can own several raw agent addrs (relog / build
     // swap within the same recording — arcdps assigns a new addr per
     // login). `squad` is the union of ALL of an account's addrs so no
