@@ -278,7 +278,7 @@ Field details:
 - **Equivalence (the core guarantee):** for every fixture axidps can produce, and for a
   converter run over existing `.zevtc` fixtures, decoding the `.axlog` gives a `RawLog`
   equal to decoding the `.zevtc`, and the native report and ei-json are byte-identical
-  apart from additive fact fields and `generated_from`.
+  apart from additive fact fields and `axilog.input_format`.
 - **Converter:** `axlog-format` (or the axilog CLI) can build an `.axlog` from any `.zevtc`
   with no facts. It's used for the equivalence tests and the benchmark corpus, and it's
   handy for users.
