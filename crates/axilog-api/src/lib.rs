@@ -6,6 +6,7 @@
 //! ei-json paths and `axilog-py` still carry their own sequence.
 
 pub mod project;
+pub mod results;
 
 pub use axilog_core::evtc::EvtcError;
 pub use axilog_schema::v1;
@@ -30,12 +31,12 @@ impl ParseOpts {
     pub fn everything() -> Self {
         Self { everything: true, ..Default::default() }
     }
-    fn want_replay(&self) -> bool { self.replay || self.everything }
-    fn want_skill_damage(&self) -> bool { self.skill_damage || self.everything }
-    fn want_timeseries(&self) -> bool { self.timeseries || self.everything }
-    fn want_missiles(&self) -> bool { self.missiles || self.everything }
-    fn want_rotation(&self) -> bool { self.rotation || self.everything }
-    fn want_modifiers(&self) -> bool { self.modifiers || self.everything }
+    pub(crate) fn want_replay(&self) -> bool { self.replay || self.everything }
+    pub(crate) fn want_skill_damage(&self) -> bool { self.skill_damage || self.everything }
+    pub(crate) fn want_timeseries(&self) -> bool { self.timeseries || self.everything }
+    pub(crate) fn want_missiles(&self) -> bool { self.missiles || self.everything }
+    pub(crate) fn want_rotation(&self) -> bool { self.rotation || self.everything }
+    pub(crate) fn want_modifiers(&self) -> bool { self.modifiers || self.everything }
 }
 
 /// Parse `.evtc`/`.zevtc` bytes into the native 1.0 container.
