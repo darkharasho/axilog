@@ -64,9 +64,10 @@ fn roster(t0: u64, end: u64, a: &(u64, String, String), b: &(u64, String, String
             row(t0 + 100, SQUAD_WIDE, KIND_READY_CHECK, 1),
             row(t0 + 200, SQUAD_WIDE, KIND_READY_CHECK, 0),
             row(end - 500, SQUAD_WIDE, KIND_READY_CHECK, 1),
-            row(t0 + 300, 2, KIND_JOIN, 0),
             row(t0 + 300, 2, KIND_ROLE, 7),
-            row(t0 + 9, 99u16.min(2), 99, 7), // unknown kind: ignored
+            row(t0 + 9, 2, 99, 7), // unknown kind: ignored
+            row(t0 + 50, 2, KIND_READY_CHECK, 1), // per-member ready_check: ignored
+            row(t0 + 60, 2, KIND_READY_CHECK, 0),
         ],
     }
 }
@@ -98,12 +99,13 @@ fn squad_block_reports_spans_subgroups_roles_ready_and_checks() {
     );
     assert_eq!(
         m[1]["roles"],
-        json!([{"role": "member", "start_ms": t0, "end_ms": t0 + 5000}, {"role": "member", "start_ms": t0 + 8000, "end_ms": end}]),
-        "a role carries over a stay, and the gap has none"
+        json!([{"role": "member", "start_ms": t0, "end_ms": end}]),
+        "a role does not depend on membership, so the gap does not split it"
     );
 
-    // Not in range: no entity, still reported; invited is a role, not "member".
+    // Not in range: no entity, still reported. Only ever invited: a role, but never a span.
     assert_eq!(m[2]["entity"], Value::Null);
+    assert_eq!(m[2]["spans"], json!([]));
     assert_eq!(m[2]["roles"], json!([{"role": "invited", "start_ms": t0 + 300, "end_ms": end}]));
 }
 
@@ -188,4 +190,23 @@ fn stored_results_include_squad() {
         panic!("expected a stored hit")
     };
     assert_eq!(doc["squad"]["members"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn rejoin_without_a_subgroup_row_has_no_subgroup() {
+    let (sq, t0, end) = facts();
+    let m = |a: &(u64, String, String)| SquadMember { account: a.1.clone(), character: a.2.clone(), guid: None };
+    let r = SquadRoster {
+        members: vec![m(&sq[0])],
+        rows: vec![
+            row(t0, 0, KIND_JOIN, 0),
+            row(t0, 0, KIND_SUBGROUP, 2),
+            row(t0 + 1000, 0, KIND_LEAVE, 0),
+            row(t0 + 2000, 0, KIND_JOIN, 0),
+        ],
+    };
+    let doc = native(&with_squad(encode_squad(&r).unwrap(), Codec::Zstd));
+    let mem = &doc["squad"]["members"][0];
+    assert_eq!(mem["spans"], json!([{"start_ms": t0, "end_ms": t0 + 1000}, {"start_ms": t0 + 2000, "end_ms": end}]));
+    assert_eq!(mem["subgroups"], json!([{"subgroup": 2, "start_ms": t0, "end_ms": t0 + 1000}]));
 }

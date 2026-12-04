@@ -96,7 +96,10 @@ Codec 1 sections and zstd columns (tag 14, below) hold zstd data (RFC 8878):
 ### `RSLT`
 
 Parse results the writer stored, so a reader can serve them instead of analysing the fight
-again. A one-row column table, normally stored with codec 1. Columns:
+again. A one-row column table, normally stored with codec 1. `RSLT` is a render of the file
+as it stands when it is computed, so a writer MUST add `SQAD` (and any other section that
+changes the render) before computing and adding `RSLT`; stored results computed earlier are
+served without the `squad` block. Columns:
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -132,7 +135,9 @@ again. A one-row column table, normally stored with codec 1. Columns:
 ### `SQAD`
 
 The squad roster over the fight: who was a squad member and how their subgroup, role and
-ready state changed. One row per change. Normally stored with codec 1. Columns:
+ready state changed. One row per change. Normally stored with codec 1. A writer MUST add
+`SQAD` before it computes and adds `RSLT`, because `RSLT` is a render of the file as it
+stands. Columns:
 
 | Column | Type | Meaning |
 |---|---|---|

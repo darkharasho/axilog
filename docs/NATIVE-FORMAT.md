@@ -1262,8 +1262,11 @@ succeeds). Output for inputs without it is unchanged.
   `encounter.log_start_ms` for encounter-relative values. An interval still open at the end
   of the log ends at the log's last event time (the time `encounter.duration_ms` is measured
   to, plus `log_start_ms`).
-- `spans`: one per stay in the squad; a member who leaves and rejoins has two. `subgroups`,
-  `roles` and `ready` only cover time inside a span, so there is no row for the gap.
+- `spans`: one per stay in the squad; a member who leaves and rejoins has two. `subgroups`
+  and `ready` only cover time inside a span, so there is no row for the gap, and a rejoin has
+  no subgroup until a new subgroup row arrives. `roles` do not depend on `spans`: a role runs
+  until the next role change (or the end of the log), so a member who was only ever invited has
+  a role and no span.
 - `roles[].role`: `applied`, `lieutenant`, `invited`, `member`, `commander`, or `unknown`.
 - `entity`: the id of the `squad`-role entity whose `account` matches the member's (leading
   `:` ignored, ASCII case ignored), or `null` for a member who was never in range. A member
