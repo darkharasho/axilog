@@ -275,7 +275,7 @@
 //! simplification (see `rotation_golden.rs`).
 
 use crate::analysis::support::RESURRECT_SKILL_ID;
-use crate::evtc::{sc, RawLog};
+use crate::evtc::{sc, RawEvent, RawLog};
 use std::collections::BTreeMap;
 
 /// arcdps's own custom pseudo skill id for a dodge-roll animation, on any
@@ -803,6 +803,36 @@ impl AnimatedCasts {
     }
 }
 
+/// Which side of a skill-cast animation a row is, if either.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CastBoundary {
+    Start,
+    End,
+}
+
+/// Classifies `e` as a cast start or end row, per the module doc's era split:
+/// post-era (`post_era`, from [`crate::evtc::RawHeader::is_post_buff_rework`])
+/// reads the `ANIMATION_START`/`ANIMATION_STOP` statechanges; pre-era reads
+/// `is_activation` on an ordinary combat row (1-2 start, 3-6 end). The one
+/// classifier behind both [`animated`] and `analysis::revives`.
+pub fn cast_boundary(e: &RawEvent, post_era: bool) -> Option<CastBoundary> {
+    if post_era {
+        match e.is_statechange {
+            sc::ANIMATION_START => Some(CastBoundary::Start),
+            sc::ANIMATION_STOP => Some(CastBoundary::End),
+            _ => None,
+        }
+    } else if e.is_statechange != 0 {
+        None
+    } else if e.is_activation == 1 || e.is_activation == 2 {
+        Some(CastBoundary::Start)
+    } else if matches!(e.is_activation, 3..=6) {
+        Some(CastBoundary::End)
+    } else {
+        None
+    }
+}
+
 /// The animated-cast pipeline on its own: everything [`build`] does except
 /// the instant-cast and weapon-swap merge.
 ///
@@ -818,24 +848,11 @@ pub fn animated(raw: &RawLog, addr_to_rep: &BTreeMap<u64, u64>) -> AnimatedCasts
     let mut per_rep: BTreeMap<u64, BTreeMap<u32, Vec<Item>>> = BTreeMap::new();
     for e in &raw.events {
         let Some(&rep) = addr_to_rep.get(&e.src_agent) else { continue };
-        let kind = if post_era {
-            if e.is_statechange == sc::ANIMATION_START {
-                Some(ItemKind::Start)
-            } else if e.is_statechange == sc::ANIMATION_STOP {
-                Some(ItemKind::End)
-            } else {
-                None
-            }
-        } else if e.is_statechange != 0 {
-            None
-        } else if e.is_activation == 1 || e.is_activation == 2 {
-            Some(ItemKind::Start)
-        } else if matches!(e.is_activation, 3..=6) {
-            Some(ItemKind::End)
-        } else {
-            None
+        let Some(kind) = cast_boundary(e, post_era) else { continue };
+        let kind = match kind {
+            CastBoundary::Start => ItemKind::Start,
+            CastBoundary::End => ItemKind::End,
         };
-        let Some(kind) = kind else { continue };
         per_rep.entry(rep).or_default().entry(e.skillid).or_default().push(Item {
             kind,
             time: e.time as i64 - t0,

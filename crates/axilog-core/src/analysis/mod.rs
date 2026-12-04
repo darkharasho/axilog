@@ -116,6 +116,9 @@ pub mod defenses;
 /// synthesized casts and the log's `CBTS_WEAPSWAP` rows into the same
 /// per-player list.
 pub mod rotation;
+/// Hand revives: resurrect channels paired with target and outcome -- see
+/// `revives::build`.
+pub mod revives;
 pub mod boon_sources;
 pub mod self_effects;
 /// Generated reference tables, not analysis passes: skill art from the GW2

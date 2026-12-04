@@ -7,6 +7,7 @@ pub mod catalogs;
 pub mod entities;
 pub mod envelope;
 pub mod order;
+pub mod revives;
 pub mod series;
 pub mod squad;
 
@@ -218,6 +219,10 @@ pub struct ReportV1 {
     /// readable `SQAD` section. See [`squad`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub squad: Option<squad::SquadBlock>,
+    /// Every hand resurrect channel, with reviver, target and outcome; present only when the
+    /// log has at least one. See [`revives`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub revives: Option<Vec<revives::ReviveOut>>,
     pub coverage: Coverage,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<WarningOut>,
@@ -812,6 +817,7 @@ pub fn build_report_v1(
             squad_buffs: squad_buffs_block,
         },
         squad: None,
+        revives: None,
         coverage,
         warnings,
     }
@@ -1045,5 +1051,11 @@ impl ReportV1 {
     pub fn attach_squad(&mut self, input: &[u8], log_end_ms: u64) {
         self.squad = axilog_core::evtc::read_squad(input)
             .map(|r| squad::build_squad(&r, &self.entities, log_end_ms));
+    }
+
+    /// Add the `revives` list from `raw`'s resurrect cast rows (omitted when there are none).
+    /// Every entry point that renders a report calls this, like [`Self::attach_squad`].
+    pub fn attach_revives(&mut self, raw: &axilog_core::evtc::RawLog, enc: &Encounter) {
+        self.revives = revives::build_revives(&axilog_core::analysis::revives::build(raw, enc), &self.entities);
     }
 }

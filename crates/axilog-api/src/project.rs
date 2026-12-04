@@ -5,12 +5,12 @@
 //! # What is always kept
 //!
 //! [`ALWAYS_KEPT`]: `axilog`, `encounter`, `entities`, `catalogs`,
-//! `coverage`, `warnings` and `squad` (the last only when the input has one). The first four
+//! `coverage`, `warnings`, `squad` and `revives` (the last two only when present). The first four
 //! are the identity a block is read against (entity ids, catalog ids); `coverage` is what
 //! tells a consumer whether an absent block was not computed or empty, so a projection
 //! without it would reintroduce exactly that ambiguity; `warnings` is small and is the only
-//! place a degraded parse says so; and `squad` is a roster read against the entity ids, not
-//! a block a caller selects, so it stays so the ids resolve.
+//! place a degraded parse says so; and `squad` and `revives` are read against the entity
+//! ids, not blocks a caller selects, so they stay with the ids they refer to.
 //! Everything under `blocks` is dropped unless a path selects it; `blocks`
 //! itself is always present, as an empty object if nothing under it was
 //! selected.
@@ -43,7 +43,7 @@ use crate::v1;
 /// Top-level keys a projected document always carries -- see the module
 /// doc for why each is here.
 pub const ALWAYS_KEPT: &[&str] =
-    &["axilog", "encounter", "entities", "catalogs", "coverage", "warnings", "squad"];
+    &["axilog", "encounter", "entities", "catalogs", "coverage", "warnings", "squad", "revives"];
 
 /// A projection path that does not exist in the native format.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,7 +84,7 @@ impl KeyTree {
 /// field fails to compile there) and by a test comparing it against a real
 /// document's recorded keys.
 pub const TOP_LEVEL: &[&str] =
-    &["axilog", "encounter", "entities", "catalogs", "blocks", "squad", "coverage", "warnings"];
+    &["axilog", "encounter", "entities", "catalogs", "blocks", "squad", "revives", "coverage", "warnings"];
 
 /// The key tree that needs no parsed document: every block's full field
 /// tree, plus the top-level key names. Lets [`check_paths`] reject a bad
@@ -238,6 +238,7 @@ pub fn project(report: &v1::ReportV1, paths: &[String]) -> Result<Value, Box<dyn
         catalogs,
         blocks,
         squad,
+        revives,
         coverage,
         warnings,
     } = report;
@@ -249,6 +250,9 @@ pub fn project(report: &v1::ReportV1, paths: &[String]) -> Result<Value, Box<dyn
     out.insert("coverage".into(), serde_json::to_value(coverage)?);
     if let Some(squad) = squad {
         out.insert("squad".into(), serde_json::to_value(squad)?);
+    }
+    if let Some(revives) = revives {
+        out.insert("revives".into(), serde_json::to_value(revives)?);
     }
     if !warnings.is_empty() {
         out.insert("warnings".into(), serde_json::to_value(warnings)?);

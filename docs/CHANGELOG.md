@@ -14,6 +14,26 @@ output, all suites passing).
      heading and fails the Release job (AFTER npm publish) if it finds none. Work in
      progress may sit under `## Unreleased`, but that heading MUST become
      `## vX.Y.Z — YYYY-MM-DD` before the tag is pushed. -->
+## Unreleased
+
+### Added
+- **Hand revives (`revives`).** Native output gains an optional top-level
+  `revives` list: every hand resurrect channel (skill 1066) with its reviver
+  and target (entity ids), start and end (EVTC ms), and an outcome:
+  `completed`, `target_died`, `interrupted`, `cancelled` or `open`. Several
+  players channelling on one target each get their own entry, and a channel
+  on one player is never credited with another standing up. It is read from
+  the cast and life-state rows every log already has, so `.zevtc` and
+  `.axlog` give the same list; no new `.axlog` section is needed (the
+  spec's `REVV` row now says so). Omitted when the log has none; kept by
+  `blocks` projection. Logs from before arcdps's cast statechanges (builds
+  before 2026-05) carry no cast target, so their `target` is `null`.
+  Typings in the Node (`types.d.ts`) and Python (`axilog.pyi`) SDKs.
+
+### Changed
+- `RESULTS_VERSION` is now 2: native output gained `revives`, so results
+  stored at version 1 are no longer served.
+
 ## v1.21.0 — 2026-12-04
 
 ### Added
