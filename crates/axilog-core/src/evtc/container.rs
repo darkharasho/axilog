@@ -7,6 +7,11 @@ use std::io::Read;
 /// zevtc is a zip whose single entry is the raw EVTC; some tools emit bare deflate.
 /// If the buffer already starts with "EVTC", it is raw — return as-is.
 pub fn inflate_zevtc(bytes: &[u8]) -> Result<Vec<u8>, EvtcError> {
+    // Magic decides, never the file extension.
+    if axlog_format::is_axlog(bytes) {
+        let f = axlog_format::read_axlog(bytes).map_err(|e| EvtcError::Axlog(e.to_string()))?;
+        return Ok(axlog_format::to_evtc_bytes(&f));
+    }
     if bytes.len() >= 4 && &bytes[0..4] == b"EVTC" {
         return Ok(bytes.to_vec());
     }
@@ -68,7 +73,29 @@ fn zip_read(mut cur: std::io::Cursor<&[u8]>) -> Result<Vec<u8>, EvtcError> {
     }
 }
 
+/// True when `bytes` start with the `.axlog` magic.
+pub fn input_is_axlog(bytes: &[u8]) -> bool {
+    axlog_format::is_axlog(bytes)
+}
+
 pub fn decode_raw(bytes: &[u8]) -> Result<RawLog, EvtcError> {
+    decode_raw_with_meta(bytes).map(|(raw, _)| raw)
+}
+
+/// Like [`decode_raw`], also returning the `.axlog` meta (`None` for EVTC/zevtc input).
+pub fn decode_raw_with_meta(
+    bytes: &[u8],
+) -> Result<(RawLog, Option<axlog_format::Meta>), EvtcError> {
+    if axlog_format::is_axlog(bytes) {
+        let f = axlog_format::read_axlog(bytes).map_err(|e| EvtcError::Axlog(e.to_string()))?;
+        let (header, agents, skills, mut events) = super::axlog_input::raw_from_axlog(&f);
+        if header.revision != 1 {
+            return Err(EvtcError::UnsupportedRevision(header.revision));
+        }
+        super::repair::repair_orphaned_agents(&agents, &mut events);
+        let guid_map = decode_guid_mappings(&events);
+        return Ok((RawLog { header, agents, skills, events, guid_map }, Some(f.meta)));
+    }
     let data = inflate_zevtc(bytes)?;
     let header = decode_header(&data)?;
     if header.revision != 1 {
@@ -99,7 +126,7 @@ pub fn decode_raw(bytes: &[u8]) -> Result<RawLog, EvtcError> {
     // `super::repair` for the transcription.
     super::repair::repair_orphaned_agents(&agents, &mut events);
     let guid_map = decode_guid_mappings(&events);
-    Ok(RawLog { header, agents, skills, events, guid_map })
+    Ok((RawLog { header, agents, skills, events, guid_map }, None))
 }
 
 #[cfg(test)]

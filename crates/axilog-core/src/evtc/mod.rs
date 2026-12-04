@@ -1,5 +1,6 @@
 pub mod agent;
 pub mod anonymize;
+mod axlog_input;
 pub mod container;
 /// arcdps effect events (`CBTS_EFFECT*`), all three encodings folded into
 /// one type -- see the module doc for why a purely visual event stream is
@@ -20,7 +21,7 @@ pub mod skill;
 
 pub use agent::{decode_agents, RawAgent};
 pub use anonymize::{anon_account, anon_character, anonymize_raw_evtc, zip_deflate, zip_stored};
-pub use container::{decode_raw, inflate_zevtc};
+pub use container::{decode_raw, decode_raw_with_meta, inflate_zevtc, input_is_axlog};
 pub use effect::{EffectEvent, EffectIndex};
 pub use event::{buff_remove, decode_events, iff, result, sc, RawEvent};
 pub use ext_healing::{
@@ -43,7 +44,7 @@ pub const SKILL_SIZE:  usize = 68;
 // friend/foe partition against the golden fixture (Task 16A).
 pub const EVENT_SIZE_REV1: usize = 64;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RawLog {
     pub header: RawHeader,
     pub agents: Vec<RawAgent>,
@@ -95,6 +96,8 @@ pub enum EvtcError {
     UnsupportedRevision(u8),
     #[error("zevtc container error: {0}")]
     Container(String),
+    #[error("invalid .axlog: {0}")]
+    Axlog(String),
 }
 
 #[cfg(test)]

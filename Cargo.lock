@@ -117,6 +117,7 @@ dependencies = [
 name = "axilog-core"
 version = "1.18.0"
 dependencies = [
+ "axlog-format",
  "flate2",
  "serde_json",
  "sha2",

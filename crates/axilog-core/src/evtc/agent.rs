@@ -1,6 +1,6 @@
 use super::{EvtcError, AGENT_SIZE};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RawAgent {
     pub addr: u64,
     pub prof: u32,
