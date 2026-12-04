@@ -200,6 +200,7 @@ fn build_report_v1_from_bytes(
     report_v1.axilog.input_format = axlog_meta.map(|_| "axlog".to_string());
     report_v1.attach_squad(bytes, raw.events.last().map(|e| e.time).unwrap_or(0));
     report_v1.attach_revives(&raw, &enc);
+    report_v1.attach_targets_and_stats(bytes, &enc, raw.events.last().map(|e| e.time).unwrap_or(0));
     Ok(report_v1)
 }
 

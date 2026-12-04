@@ -29,8 +29,8 @@ cargo run --release -p axilog-cli -- parse fixtures/wvw-small.anon.zevtc \
 ```
 
 `warnings` is a seventh key, present only when non-empty (omitted here — the
-fixture has none). `squad` (`.axlog` only) and `revives` are optional top-level keys too, each
-described in its own section below. The other six are always present, even when a block
+fixture has none). `squad`, `pov_targets` and `stats` (`.axlog` only) and `revives` are
+optional top-level keys too, each described in its own section below. The other six are always present, even when a block
 inside `blocks` is empty or absent.
 
 | Key | What it is |
@@ -1317,6 +1317,51 @@ when the log has no resurrect channel.
 - A life-state row counts for the agent across all of its addresses (a relog keeps its
   history).
 - `revives` is always kept by `blocks` projection, like `squad`.
+
+## `pov_targets` — the recorder's target over the fight (`.axlog` only)
+
+A top-level list, present only when the input is an `.axlog` with a readable `TRGT` section
+(written by a recorder that saw its own target). It is **omitted**, not `null`, for every other
+input, and for an `.axlog` whose `TRGT` is damaged or does not decode (the parse still
+succeeds). A readable section with no target held gives `[]`. Output for inputs without it is
+unchanged.
+
+```json
+"pov_targets": [{ "entity": 7, "start_ms": 0, "end_ms": 0 }]
+```
+
+- One interval per held target, in time order. A row naming the target already held (the same
+  entity, or the same unknown address) continues it; a cleared target closes it.
+- `entity`: the entity id (index into `entities[]`) whose address the target is, any of a
+  relogged player's addresses included, or `null` when the address is no entity.
+- **Time base:** EVTC absolute ms, the same as `entities[].commander.segments`; subtract
+  `encounter.log_start_ms` for encounter-relative values. A target still held at the end of the
+  log ends at the log's last event time; rows after it are clamped to it, and intervals that
+  end up empty are left out.
+- `pov_targets` is always kept by `blocks` projection, like `squad`.
+
+## `stats` — players' attributes over the fight (`.axlog` only)
+
+A top-level list, present only when the input is an `.axlog` with a readable `STAT` section. It
+is **omitted**, not `null`, for every other input, and for an `.axlog` whose `STAT` is damaged
+or does not decode (the parse still succeeds). A readable section with no rows gives `[]`.
+Output for inputs without it is unchanged.
+
+```json
+"stats": [{ "entity": 3, "kind": "core", "time_ms": 0, "level": 80,
+            "attributes": [0, 1000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }]
+```
+
+- One row per change, in time order. The first row per entity and kind is its value at fight
+  start; later rows are changes.
+- `kind`: `core` (the effective attributes the game holds, with the character `level`),
+  `gear` (attributes from gear, first equipment set) or `gear_alt` (alternate equipment set);
+  `level` is 0 for the gear kinds. A kind this version does not know reads `unknown`.
+- `attributes`: 12 raw values in the game's order (index 1 power ... 7 condition damage, 9
+  expertise).
+- `entity`: as for `pov_targets`; `null` when the row's address is no entity.
+- **Time base:** as for `pov_targets`; `time_ms` is not clamped.
+- `stats` is always kept by `blocks` projection, like `squad`.
 
 ## 1.x compatibility rules
 

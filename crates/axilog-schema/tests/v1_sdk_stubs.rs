@@ -81,6 +81,13 @@ const SQAD_ONLY_WIRE_FIELDS: &[&str] = &[
     "role",
 ];
 
+/// Wire keys of the top-level `pov_targets` and `stats` lists (`v1::targets`, `v1::stats`).
+/// Emitted only for an `.axlog` input with a readable `TRGT` or `STAT` section, so the golden
+/// (built from a `.zevtc`) can never see them. `crates/axilog-api/tests/targets_stats.rs`
+/// proves their values; this list keeps the stubs honest about their shape.
+const TRGT_STAT_ONLY_WIRE_FIELDS: &[&str] =
+    &["pov_targets", "stats", "entity", "start_ms", "end_ms", "kind", "time_ms", "level", "attributes"];
+
 /// Wire keys the key-set golden cannot see for the OPPOSITE reason to
 /// [`PVE_ONLY_WIRE_FIELDS`]: they are WvW-only, and the committed WvW
 /// fixture still cannot produce them.
@@ -128,6 +135,7 @@ fn wire_field_names() -> Vec<String> {
         .chain(BOON_SOURCES_WIRE_FIELDS.iter().map(|s| s.to_string()))
         .chain(AXLOG_ONLY_WIRE_FIELDS.iter().map(|s| s.to_string()))
         .chain(SQAD_ONLY_WIRE_FIELDS.iter().map(|s| s.to_string()))
+        .chain(TRGT_STAT_ONLY_WIRE_FIELDS.iter().map(|s| s.to_string()))
         .collect();
     names.sort();
     names.dedup();

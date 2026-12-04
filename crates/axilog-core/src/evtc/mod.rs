@@ -21,7 +21,10 @@ pub mod skill;
 
 pub use agent::{decode_agents, RawAgent};
 pub use anonymize::{anon_account, anon_character, anonymize_raw_evtc, zip_deflate, zip_stored};
-pub use container::{decode_raw, decode_raw_with_meta, inflate_zevtc, input_is_axlog, read_squad};
+pub use container::{decode_raw, decode_raw_with_meta, inflate_zevtc, input_is_axlog, read_squad, read_stats, read_targets};
+pub use axlog_format::{
+    StatRow, TargetRow, STAT_KIND_CORE, STAT_KIND_GEAR, STAT_KIND_GEAR_ALT,
+};
 pub use axlog_format::{
     SquadRoster, SquadRow, KIND_JOIN, KIND_LEAVE, KIND_READY, KIND_READY_CHECK, KIND_ROLE, KIND_SUBGROUP, SQUAD_WIDE,
 };

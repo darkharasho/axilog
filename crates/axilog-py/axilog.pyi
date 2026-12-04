@@ -2419,6 +2419,24 @@ class ReviveOut(TypedDict):
     end_ms: int
     outcome: str  # completed, target_died, interrupted, cancelled or open
 
+class PovTargetOut(TypedDict):
+    """One interval the recorder held a target, from an `.axlog`'s `TRGT`
+    section; times are EVTC absolute ms."""
+
+    entity: Optional[int]  # None when the target's address is no entity
+    start_ms: int
+    end_ms: int
+
+class StatOut(TypedDict):
+    """One attributes row, from an `.axlog`'s `STAT` section; `time_ms` is
+    EVTC absolute ms."""
+
+    entity: Optional[int]  # None when the row's address is no entity
+    kind: str  # core, gear, gear_alt or unknown
+    time_ms: int
+    level: int  # 0 for the gear kinds
+    attributes: List[int]  # 12 raw values, game order (1 power, 7 condition damage, 9 expertise)
+
 class _ReportV1Required(TypedDict):
     axilog: AxilogMeta
     encounter: EncounterOutV1
@@ -2433,11 +2451,14 @@ class ReportV1(_ReportV1Required, total=False):
     `parse_bytes` (Task 12). `warnings` is omitted (not `[]`) when there
     are none. `squad` is present only for an `.axlog` input with a readable
     `SQAD` section. `revives` is omitted when the log has no resurrect
-    channel."""
+    channel. `pov_targets` and `stats` are present only for an `.axlog`
+    input with a readable `TRGT` or `STAT` section."""
 
     warnings: List[WarningOut]
     squad: SquadBlock
     revives: List[ReviveOut]
+    pov_targets: List[PovTargetOut]
+    stats: List[StatOut]
 
 # --- module functions -----------------------------------------------------
 

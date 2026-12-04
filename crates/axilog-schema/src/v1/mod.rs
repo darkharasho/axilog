@@ -10,6 +10,8 @@ pub mod order;
 pub mod revives;
 pub mod series;
 pub mod squad;
+pub mod stats;
+pub mod targets;
 
 use crate::v1::blocks::{
     activity, conditions, damage, defense, focus, minions, self_effects, squad_buffs, support,
@@ -223,6 +225,14 @@ pub struct ReportV1 {
     /// log has at least one. See [`revives`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub revives: Option<Vec<revives::ReviveOut>>,
+    /// The recorder's target over the fight; present only when the input is an `.axlog` with a
+    /// readable `TRGT` section. See [`targets`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pov_targets: Option<Vec<targets::PovTargetOut>>,
+    /// Players' attributes over the fight; present only when the input is an `.axlog` with a
+    /// readable `STAT` section. See [`stats`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stats: Option<Vec<stats::StatOut>>,
     pub coverage: Coverage,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<WarningOut>,
@@ -818,6 +828,8 @@ pub fn build_report_v1(
         },
         squad: None,
         revives: None,
+        pov_targets: None,
+        stats: None,
         coverage,
         warnings,
     }
@@ -1057,5 +1069,20 @@ impl ReportV1 {
     /// Every entry point that renders a report calls this, like [`Self::attach_squad`].
     pub fn attach_revives(&mut self, raw: &axilog_core::evtc::RawLog, enc: &Encounter) {
         self.revives = revives::build_revives(&axilog_core::analysis::revives::build(raw, enc), &self.entities);
+    }
+
+    /// Add the `pov_targets` and `stats` lists from `input`'s `TRGT` and `STAT` sections, each
+    /// only if it is an `.axlog` with a readable one. `log_end_ms` is the time of the log's
+    /// last event (the end of a target still held). Every entry point that renders a report
+    /// calls this, like [`Self::attach_squad`].
+    pub fn attach_targets_and_stats(&mut self, input: &[u8], enc: &Encounter, log_end_ms: u64) {
+        let trgt = axilog_core::evtc::read_targets(input);
+        let stat = axilog_core::evtc::read_stats(input);
+        if trgt.is_none() && stat.is_none() {
+            return;
+        }
+        let by_addr = targets::entity_by_addr(enc, &self.entities);
+        self.pov_targets = trgt.map(|r| targets::build_pov_targets(&r, &by_addr, log_end_ms));
+        self.stats = stat.map(|r| stats::build_stats(&r, &by_addr));
     }
 }
