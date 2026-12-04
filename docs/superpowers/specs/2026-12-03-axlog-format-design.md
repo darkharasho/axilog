@@ -236,8 +236,8 @@ Field details:
     timeline and roles into squad output; boon source skill into boon generation by skill;
     revives into support output.
 - **Native report:** new data appears as additive 1.x fields or blocks, with the golden
-  key-set updated, per `NATIVE-FORMAT.md`. A report records whether it came from `.axlog`
-  or `.zevtc` (`generated_from`). ei-json is unchanged.
+  key-set updated, per `NATIVE-FORMAT.md`. An `.axlog` report records its input as
+  `axilog.input_format: "axlog"` (omitted for `.zevtc`, so `.zevtc` output is unchanged). ei-json is unchanged.
 - **Node `parse`** (branch `feat/one-call-parse`) accepts `.axlog` paths and buffers with no
   API change.
 
