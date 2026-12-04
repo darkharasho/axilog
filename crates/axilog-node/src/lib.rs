@@ -352,25 +352,8 @@ impl Payload {
     }
 }
 
-/// serde_json's compact formatter, except that an `f32` is written as the
-/// `f64` it widens to. That is what the object outputs carry: they go
-/// through `serde_json::Value`, which stores every float as `f64`, so a
-/// position `-8385.735_f32` reaches JS as `-8385.7353515625`. Writing the
-/// short `f32` form here would make `JSON.parse(raw)` disagree with the
-/// non-raw result in the low digits.
-struct WidenF32;
-
-impl serde_json::ser::Formatter for WidenF32 {
-    fn write_f32<W: ?Sized + std::io::Write>(&mut self, writer: &mut W, value: f32) -> std::io::Result<()> {
-        self.write_f64(writer, f64::from(value))
-    }
-}
-
 fn to_json_bytes<T: serde::Serialize + ?Sized>(value: &T) -> Result<Vec<u8>> {
-    let mut out = Vec::with_capacity(1 << 20);
-    let mut ser = serde_json::Serializer::with_formatter(&mut out, WidenF32);
-    value.serialize(&mut ser).map_err(napi_err)?;
-    Ok(out)
+    axilog_api::json_bytes(value).map_err(napi_err)
 }
 
 impl ToNapiValue for Payload {
@@ -421,32 +404,31 @@ impl ToNapiValue for ParseOutput {
 /// `Analysis::strip_ei_only` removes the ei-only extras so the native
 /// document is exactly `parseFile`'s.
 fn run_parse(bytes: &[u8], generated_from: Option<&str>, req: &Request) -> Result<ParseOutput> {
-    let mut a = axilog_api::analyze_bytes(
+    let rendered = axilog_api::render(
         bytes,
         &opts_to_parse_opts(Some(&req.opts)),
+        axilog_api::Outputs {
+            native: req.native,
+            ei: req.ei,
+        },
         generated_from,
-        req.ei,
     )
     .map_err(napi_err)?;
-    let ei = if req.ei {
-        let v = axilog_ei::to_ei_json(&a.report, a.ei_replay.take().as_ref());
-        Some(Payload::from_value(v, req.raw)?)
-    } else {
-        None
-    };
-    let native = if req.native {
-        a.strip_ei_only();
-        Some(match (&req.blocks, req.raw) {
-            (None, false) => Payload::Json(report_v1_to_value(&a.report)?),
+    let ei = rendered
+        .ei
+        .map(|v| Payload::from_value(v, req.raw))
+        .transpose()?;
+    let native = match rendered.native {
+        None => None,
+        Some(report) => Some(match (&req.blocks, req.raw) {
+            (None, false) => Payload::Json(report_v1_to_value(&report)?),
             // Straight from the structs: no intermediate `Value` tree.
-            (None, true) => Payload::Raw(to_json_bytes(&a.report)?),
+            (None, true) => Payload::Raw(to_json_bytes(&report)?),
             (Some(paths), raw) => {
-                let v = axilog_api::project::project(&a.report, paths).map_err(napi_err)?;
+                let v = axilog_api::project::project(&report, paths).map_err(napi_err)?;
                 Payload::from_value(v, raw)?
             }
-        })
-    } else {
-        None
+        }),
     };
     Ok(ParseOutput { native, ei })
 }

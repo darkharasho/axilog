@@ -98,6 +98,7 @@ dependencies = [
  "axlog-format",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

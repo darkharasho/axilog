@@ -260,3 +260,63 @@ pub fn analyze_bytes(
     report.axilog.input_format = input_format;
     Ok(Analysis { report, ei_replay })
 }
+
+/// Which documents [`render`] produces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Outputs {
+    pub native: bool,
+    pub ei: bool,
+}
+
+/// The documents [`render`] produced; `None` for an output not asked for.
+pub struct Rendered {
+    pub native: Option<v1::ReportV1>,
+    pub ei: Option<serde_json::Value>,
+}
+
+/// One decode and one analysis, then each asked-for output rendered from it.
+///
+/// The analysis runs `for_ei` exactly when `outputs.ei` is set. ei-json is
+/// rendered first; [`Analysis::strip_ei_only`] then removes the ei-only
+/// extras so `native` is exactly [`parse_report_v1`]'s document.
+pub fn render(
+    bytes: &[u8],
+    opts: &ParseOpts,
+    outputs: Outputs,
+    generated_from: Option<&str>,
+) -> Result<Rendered, EvtcError> {
+    let mut a = analyze_bytes(bytes, opts, generated_from, outputs.ei)?;
+    let ei = outputs
+        .ei
+        .then(|| axilog_ei::to_ei_json(&a.report, a.ei_replay.take().as_ref()));
+    let native = outputs.native.then(|| {
+        a.strip_ei_only();
+        a.report
+    });
+    Ok(Rendered { native, ei })
+}
+
+/// serde_json's compact formatter, except that an `f32` is written as the
+/// `f64` it widens to. The object outputs go through `serde_json::Value`,
+/// which stores every float as `f64`, so a position `-8385.735_f32` reaches
+/// JS as `-8385.7353515625`. Writing the short `f32` form would make
+/// `JSON.parse(raw)` disagree with the non-raw result in the low digits.
+struct WidenF32;
+
+impl serde_json::ser::Formatter for WidenF32 {
+    fn write_f32<W: ?Sized + std::io::Write>(
+        &mut self,
+        writer: &mut W,
+        value: f32,
+    ) -> std::io::Result<()> {
+        self.write_f64(writer, f64::from(value))
+    }
+}
+
+/// Compact JSON for `value`, with every `f32` written as its widened `f64`.
+pub fn json_bytes<T: serde::Serialize + ?Sized>(value: &T) -> Result<Vec<u8>, serde_json::Error> {
+    let mut out = Vec::with_capacity(1 << 20);
+    let mut ser = serde_json::Serializer::with_formatter(&mut out, WidenF32);
+    value.serialize(&mut ser)?;
+    Ok(out)
+}
