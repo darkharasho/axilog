@@ -99,7 +99,7 @@ A UTF-8 JSON object. Every key is optional.
   absent.
 - Readers MUST ignore keys they do not know.
 - A known key with the wrong JSON type, or a number out of range or not an integer, makes
-  `META` corrupt [`Corrupt`]. So does a key that appears twice, and any input that is not a
+  `META` corrupt [`Corrupt`]. So does a known key that appears twice, and any input that is not a
   JSON object. Writers MUST NOT repeat a key.
 
 | Key | JSON type | Meaning |
@@ -134,7 +134,7 @@ Readers find columns by name. Rules:
   last column; writers MUST NOT write any.
 - Names MUST be valid UTF-8 [`Corrupt`] and unique within a table: readers MUST refuse a table
   in which a name appears twice, whatever the columns' tags [`Corrupt`].
-- A column with a fixed-width tag (1-12 below) MUST hold exactly `rows * width` bytes
+- A column with a fixed-width tag (1-6 and 10-12 below) MUST hold exactly `rows * width` bytes
   [`Corrupt`].
 - A blob column (tag 13) may have any length; it is not tied to `rows`.
 - A column with a tag the reader does not know (0, 7-9, 15-255 in this version) is accepted at
