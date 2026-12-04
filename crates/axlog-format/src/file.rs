@@ -1,7 +1,7 @@
 //! The public `.axlog` file API: whole-file read and write, and EVTC conversion.
 
 use crate::columns::ColumnReader;
-use crate::container::{read_container, write_container, Codec, Container, Section, SectionId};
+use crate::container::{read_container, read_section_from, write_container, Codec, Container, Section, SectionId};
 use crate::error::FormatError;
 use crate::evtc::{parse_evtc, render_evtc, Evtc, EvtcAgent, EvtcHeader, EvtcSkill};
 use crate::meta::{decode_meta, encode_meta, Meta, META_ID};
@@ -225,6 +225,15 @@ pub fn read_axlog(bytes: &[u8]) -> Result<AxlogFile, FormatError> {
 pub fn read_meta(bytes: &[u8]) -> Result<Meta, FormatError> {
     let c = read_container(bytes)?;
     match c.section(META_ID)? {
+        Some(b) => decode_meta(&b),
+        None => Ok(Meta::default()),
+    }
+}
+
+/// Like [`read_meta`], but through `Read + Seek`: only the header, the directory and `META`
+/// are read, so a few bytes of a large file suffice.
+pub fn read_meta_from<R: std::io::Read + std::io::Seek>(r: &mut R) -> Result<Meta, FormatError> {
+    match read_section_from(r, META_ID)? {
         Some(b) => decode_meta(&b),
         None => Ok(Meta::default()),
     }

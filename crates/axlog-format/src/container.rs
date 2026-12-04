@@ -11,6 +11,7 @@
 
 use crate::error::FormatError;
 use std::borrow::Cow;
+use std::io::{Read, Seek, SeekFrom};
 
 pub const MAGIC: [u8; 8] = *b"AXLOG\0\r\n";
 pub const VERSION: (u16, u16) = (1, 0);
@@ -125,33 +126,40 @@ fn truncated(what: &str) -> FormatError {
     }
 }
 
-pub fn read_container(bytes: &[u8]) -> Result<Container<'_>, FormatError> {
-    if !is_axlog(bytes) {
+/// Validate the header and directory in `head` (the header plus directory bytes, or the
+/// whole file) against the real file length. Returns the version, the entries and what the
+/// inflation budget has left. Shared by whole-file and seekable reads, so both accept
+/// exactly the same files.
+fn parse_directory(
+    head: &[u8],
+    file_len: u64,
+) -> Result<(u16, u16, Vec<Entry>, u64), FormatError> {
+    if !is_axlog(head) {
         // A strict prefix of the magic is a cut-short axlog file, not a foreign one.
-        if !bytes.is_empty() && MAGIC.starts_with(bytes) {
+        if !head.is_empty() && MAGIC.starts_with(head) {
             return Err(truncated("header"));
         }
         return Err(FormatError::BadMagic);
     }
-    let major = u16_at(bytes, 8).ok_or_else(|| truncated("header"))?;
-    let minor = u16_at(bytes, 10).ok_or_else(|| truncated("header"))?;
-    let _flags = u32_at(bytes, 12).ok_or_else(|| truncated("header"))?;
-    let count = u32_at(bytes, 16).ok_or_else(|| truncated("header"))? as usize;
+    let major = u16_at(head, 8).ok_or_else(|| truncated("header"))?;
+    let minor = u16_at(head, 10).ok_or_else(|| truncated("header"))?;
+    let _flags = u32_at(head, 12).ok_or_else(|| truncated("header"))?;
+    let count = u32_at(head, 16).ok_or_else(|| truncated("header"))? as usize;
     if major != VERSION.0 {
         return Err(FormatError::UnsupportedMajor(major));
     }
     let dir_end = count
         .checked_mul(ENTRY_LEN)
         .and_then(|n| n.checked_add(HEADER_LEN))
-        .filter(|&e| e <= bytes.len())
+        .filter(|&e| e <= head.len() && e as u64 <= file_len)
         .ok_or_else(|| truncated("section directory"))?;
-    let cap = inflate_cap(bytes.len());
+    let cap = inflate_cap(usize::try_from(file_len).unwrap_or(usize::MAX));
     let mut raw_total = 0u64;
     let mut seen = std::collections::HashSet::with_capacity(count);
     let mut entries = Vec::with_capacity(count);
     for i in 0..count {
         let at = HEADER_LEN + i * ENTRY_LEN;
-        let e = &bytes[at..at + ENTRY_LEN];
+        let e = &head[at..at + ENTRY_LEN];
         let id: SectionId = [e[0], e[1], e[2], e[3]];
         let codec = e[4];
         let (offset, stored_len, raw_len) = (
@@ -161,7 +169,7 @@ pub fn read_container(bytes: &[u8]) -> Result<Container<'_>, FormatError> {
         );
         let crc = u32_at(e, 29).unwrap_or(0);
         let end = offset.checked_add(stored_len);
-        let in_file = offset >= dir_end as u64 && end.is_some_and(|x| x <= bytes.len() as u64);
+        let in_file = offset >= dir_end as u64 && end.is_some_and(|x| x <= file_len);
         if !in_file {
             return Err(truncated(&format!(
                 "section {} extends past end of file",
@@ -209,12 +217,86 @@ pub fn read_container(bytes: &[u8]) -> Result<Container<'_>, FormatError> {
             )));
         }
     }
+    Ok((major, minor, entries, cap - raw_total))
+}
+
+/// Verify a section's crc, then decompress it.
+fn decode_section<'s>(e: &Entry, stored: &'s [u8]) -> Result<Cow<'s, [u8]>, FormatError> {
+    let id = e.id;
+    if crc32c::crc32c(stored) != e.crc {
+        return Err(FormatError::Checksum { section: name(id) });
+    }
+    let raw = match e.codec {
+        0 => Cow::Borrowed(stored),
+        1 => Cow::Owned(zstd::bulk::decompress(stored, e.raw_len as usize).map_err(|err| {
+            FormatError::Corrupt(format!("section {}: zstd: {err}", name(id)))
+        })?),
+        c => {
+            return Err(FormatError::Corrupt(format!(
+                "section {}: unknown codec {c}",
+                name(id)
+            )))
+        }
+    };
+    if raw.len() as u64 != e.raw_len {
+        return Err(FormatError::Corrupt(format!(
+            "section {}: length {} != declared {}",
+            name(id),
+            raw.len(),
+            e.raw_len
+        )));
+    }
+    Ok(raw)
+}
+
+pub fn read_container(bytes: &[u8]) -> Result<Container<'_>, FormatError> {
+    let (major, minor, entries, spare_budget) = parse_directory(bytes, bytes.len() as u64)?;
     Ok(Container {
         bytes,
         version: (major, minor),
         entries,
-        spare_budget: cap - raw_total,
+        spare_budget,
     })
+}
+
+fn io_err(what: &str, e: std::io::Error) -> FormatError {
+    FormatError::Corrupt(format!("{what}: {e}"))
+}
+
+/// Read the stored bytes of section `id` through `Read + Seek`, touching only the header,
+/// the directory and that section. Validation matches [`read_container`].
+pub fn read_section_from<R: Read + Seek>(
+    r: &mut R,
+    id: SectionId,
+) -> Result<Option<Vec<u8>>, FormatError> {
+    let file_len = r.seek(SeekFrom::End(0)).map_err(|e| io_err("seek", e))?;
+    r.seek(SeekFrom::Start(0)).map_err(|e| io_err("seek", e))?;
+    let mut head = Vec::new();
+    r.take(HEADER_LEN as u64)
+        .read_to_end(&mut head)
+        .map_err(|e| io_err("read header", e))?;
+    // With a full header, also read the directory it announces (never past the file's end).
+    if let Some(count) = u32_at(&head, 16).filter(|_| is_axlog(&head)) {
+        let dir_len =
+            (count as u64 * ENTRY_LEN as u64).min(file_len.saturating_sub(HEADER_LEN as u64));
+        r.take(dir_len)
+            .read_to_end(&mut head)
+            .map_err(|e| io_err("read directory", e))?;
+    }
+    let (_, _, entries, _) = parse_directory(&head, file_len)?;
+    let Some(e) = entries.iter().find(|e| e.id == id) else {
+        return Ok(None);
+    };
+    r.seek(SeekFrom::Start(e.offset as u64))
+        .map_err(|e| io_err("seek", e))?;
+    let mut stored = Vec::with_capacity(e.stored_len);
+    r.take(e.stored_len as u64)
+        .read_to_end(&mut stored)
+        .map_err(|err| io_err("read section", err))?;
+    if stored.len() != e.stored_len {
+        return Err(truncated(&format!("section {}", name(id))));
+    }
+    Ok(Some(decode_section(e, &stored)?.into_owned()))
 }
 
 impl<'a> Container<'a> {
@@ -249,30 +331,7 @@ impl<'a> Container<'a> {
             .bytes
             .get(e.offset..e.offset + e.stored_len)
             .ok_or_else(|| truncated(&format!("section {}", name(id))))?;
-        if crc32c::crc32c(stored) != e.crc {
-            return Err(FormatError::Checksum { section: name(id) });
-        }
-        let raw = match e.codec {
-            0 => Cow::Borrowed(stored),
-            1 => Cow::Owned(zstd::bulk::decompress(stored, e.raw_len as usize).map_err(|err| {
-                FormatError::Corrupt(format!("section {}: zstd: {err}", name(id)))
-            })?),
-            c => {
-                return Err(FormatError::Corrupt(format!(
-                    "section {}: unknown codec {c}",
-                    name(id)
-                )))
-            }
-        };
-        if raw.len() as u64 != e.raw_len {
-            return Err(FormatError::Corrupt(format!(
-                "section {}: length {} != declared {}",
-                name(id),
-                raw.len(),
-                e.raw_len
-            )));
-        }
-        Ok(Some(raw))
+        Ok(Some(decode_section(e, stored)?))
     }
 }
 
