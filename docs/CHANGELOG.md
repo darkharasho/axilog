@@ -14,7 +14,7 @@ output, all suites passing).
      heading and fails the Release job (AFTER npm publish) if it finds none. Work in
      progress may sit under `## Unreleased`, but that heading MUST become
      `## vX.Y.Z — YYYY-MM-DD` before the tag is pushed. -->
-## Unreleased
+## v1.19.0 — 2026-12-03
 
 ### Added
 - **`.axlog` input.** axilog reads `.axlog`, its own columnar combat log
@@ -22,9 +22,9 @@ output, all suites passing).
   `docs/AXLOG-FORMAT.md`), anywhere it reads `.zevtc`. The magic bytes decide
   the format, not the file extension. An `.axlog` decodes to the same events
   as the `.zevtc` it came from, so the native report and ei-json are
-  byte-identical apart from the field below. Decoding the committed fixture
-  takes about 0.4× as long as decoding the `.zevtc`, and the file is about
-  15% smaller (`docs/BENCHMARKS.md`).
+  byte-identical apart from the field below. Decoding takes about 0.4× as long as
+  decoding the `.zevtc` on the committed fixture and 0.22× on a real 22 MB
+  WvW log, and the file is 15-24% smaller (`docs/BENCHMARKS.md`).
 - **`axilog convert <input> [output]`** writes a `.zevtc`/`.evtc` log as
   `.axlog`. The conversion is lossless: the EVTC bytes render back exactly,
   including agent-name junk bytes and any trailing partial event. It refuses
