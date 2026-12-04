@@ -104,6 +104,11 @@ fn u64_at(b: &[u8], at: usize) -> Option<u64> {
     Some(u64::from_le_bytes(b.get(at..at + 8)?.try_into().ok()?))
 }
 
+/// The inflation budget for a file of `file_len` bytes: 64 times its size, floor 1 MiB.
+pub(crate) fn inflate_cap(file_len: usize) -> u64 {
+    (file_len as u64).saturating_mul(64).max(MIN_RAW_CAP)
+}
+
 fn truncated(what: &str) -> FormatError {
     FormatError::Truncated {
         what: what.to_string(),
@@ -130,12 +135,15 @@ pub fn read_container(bytes: &[u8]) -> Result<Container<'_>, FormatError> {
         .and_then(|n| n.checked_add(HEADER_LEN))
         .filter(|&e| e <= bytes.len())
         .ok_or_else(|| truncated("section directory"))?;
-    let cap = (bytes.len() as u64).saturating_mul(64).max(MIN_RAW_CAP);
+    let cap = inflate_cap(bytes.len());
+    let mut raw_total = 0u64;
+    let mut seen = std::collections::HashSet::with_capacity(count);
     let mut entries = Vec::with_capacity(count);
     for i in 0..count {
         let at = HEADER_LEN + i * ENTRY_LEN;
         let e = &bytes[at..at + ENTRY_LEN];
         let id: SectionId = [e[0], e[1], e[2], e[3]];
+        let codec = e[4];
         let (offset, stored_len, raw_len) = (
             u64_at(e, 5).unwrap_or(0),
             u64_at(e, 13).unwrap_or(0),
@@ -150,13 +158,20 @@ pub fn read_container(bytes: &[u8]) -> Result<Container<'_>, FormatError> {
                 name(id)
             )));
         }
-        if raw_len > cap {
+        if codec == Codec::None as u8 && raw_len != stored_len {
             return Err(FormatError::Corrupt(format!(
-                "section {} claims implausible size {raw_len}",
+                "section {}: codec 0 with raw_len {raw_len} != stored_len {stored_len}",
                 name(id)
             )));
         }
-        if entries.iter().any(|x: &Entry| x.id == id) {
+        raw_total = raw_total.saturating_add(raw_len);
+        if raw_total > cap {
+            return Err(FormatError::Corrupt(format!(
+                "section {}: sections declare more than the {cap}-byte inflation budget",
+                name(id)
+            )));
+        }
+        if !seen.insert(id) {
             return Err(FormatError::Corrupt(format!(
                 "duplicate section id {}",
                 name(id)
@@ -164,12 +179,25 @@ pub fn read_container(bytes: &[u8]) -> Result<Container<'_>, FormatError> {
         }
         entries.push(Entry {
             id,
-            codec: e[4],
+            codec,
             offset: offset as usize,
             stored_len: stored_len as usize,
             raw_len,
             crc,
         });
+    }
+    // Stored ranges may not overlap (empty sections overlap nothing), so one stored byte is
+    // never inflated twice.
+    let mut ranges: Vec<&Entry> = entries.iter().filter(|e| e.stored_len > 0).collect();
+    ranges.sort_unstable_by_key(|e| e.offset);
+    for w in ranges.windows(2) {
+        if w[1].offset < w[0].offset + w[0].stored_len {
+            return Err(FormatError::Corrupt(format!(
+                "sections {} and {} overlap",
+                name(w[0].id),
+                name(w[1].id)
+            )));
+        }
     }
     Ok(Container {
         bytes,
@@ -355,5 +383,105 @@ mod tests {
         assert!(!is_axlog(b"EVTC20240101"));
         assert!(!is_axlog(b"PK\x03\x04"));
         assert!(!is_axlog(b""));
+    }
+
+    /// A container with raw directory entries: `(id, codec, offset, stored_len, raw_len)`,
+    /// followed by `body`. Offsets are relative to the end of the directory. Crcs are 0.
+    fn raw_file(entries: &[([u8; 4], u8, u64, u64, u64)], body: &[u8]) -> Vec<u8> {
+        let mut out = MAGIC.to_vec();
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&(entries.len() as u32).to_le_bytes());
+        let dir_end = (HEADER_LEN + ENTRY_LEN * entries.len()) as u64;
+        for &(id, codec, off, stored, raw) in entries {
+            out.extend_from_slice(&id);
+            out.push(codec);
+            out.extend_from_slice(&(dir_end + off).to_le_bytes());
+            out.extend_from_slice(&stored.to_le_bytes());
+            out.extend_from_slice(&raw.to_le_bytes());
+            out.extend_from_slice(&0u32.to_le_bytes());
+        }
+        out.extend_from_slice(body);
+        out
+    }
+
+    fn corrupt_msg(f: &[u8]) -> String {
+        match read_container(f) {
+            Err(FormatError::Corrupt(m)) => m,
+            Err(e) => panic!("expected Corrupt, got {e:?}"),
+            Ok(_) => panic!("expected Corrupt, got Ok"),
+        }
+    }
+
+    #[test]
+    fn many_sections_read_quickly() {
+        // ~100k directory entries (3.3 MB of directory). A quadratic duplicate check would
+        // do ~5e9 comparisons here.
+        let n = 100_000u32;
+        let ids: Vec<[u8; 4]> = (0..n).map(|i| i.to_le_bytes()).collect();
+        let secs: Vec<(SectionId, Codec, &[u8])> =
+            ids.iter().map(|id| (*id, Codec::None, &b""[..])).collect();
+        let f = write_container(&secs);
+        let t = std::time::Instant::now();
+        assert_eq!(read_container(&f).unwrap().ids().count(), n as usize);
+        // The last id repeats the first: still caught.
+        let mut dup = secs.clone();
+        dup.push((ids[0], Codec::None, b""));
+        let f = write_container(&dup);
+        assert!(corrupt_msg(&f).contains("duplicate"));
+        assert!(t.elapsed() < std::time::Duration::from_secs(5), "{:?}", t.elapsed());
+    }
+
+    #[test]
+    fn overlapping_sections_refused() {
+        let body = [0u8; 64];
+        // Same bytes twice.
+        let f = raw_file(&[(*b"AAAA", 0, 0, 64, 64), (*b"BBBB", 0, 0, 64, 64)], &body);
+        assert!(corrupt_msg(&f).contains("overlap"));
+        // Partial overlap, listed out of file order.
+        let f = raw_file(&[(*b"AAAA", 0, 32, 32, 32), (*b"BBBB", 0, 0, 33, 33)], &body);
+        assert!(corrupt_msg(&f).contains("overlap"));
+        // Adjacent, and empty sections anywhere, are fine.
+        let f = raw_file(
+            &[(*b"AAAA", 0, 32, 32, 32), (*b"BBBB", 0, 0, 32, 32), (*b"CCCC", 0, 10, 0, 0)],
+            &body,
+        );
+        assert!(read_container(&f).is_ok());
+    }
+
+    #[test]
+    fn total_raw_len_capped() {
+        // A small file: the budget is the 1 MiB floor. Each section alone is under it, the
+        // two together are not.
+        let body = [0u8; 64];
+        let half = (MIN_RAW_CAP / 2) + 1;
+        let f = raw_file(&[(*b"AAAA", 1, 0, 32, half), (*b"BBBB", 1, 32, 32, half)], &body);
+        assert!(corrupt_msg(&f).contains("budget"), "{}", corrupt_msg(&f));
+        let f = raw_file(&[(*b"AAAA", 1, 0, 32, half - 1), (*b"BBBB", 1, 32, 32, half - 1)], &body);
+        assert!(read_container(&f).is_ok());
+        // ~30k entries pointing at one tiny frame: refused by the overlap rule before any
+        // inflation, whatever the budget.
+        let entries: Vec<_> =
+            (0..30_000u32).map(|i| (i.to_le_bytes(), 1u8, 0u64, 16u64, 1u64 << 20)).collect();
+        assert!(read_container(&raw_file(&entries, &body)).is_err());
+    }
+
+    #[test]
+    fn codec0_raw_len_must_equal_stored_len() {
+        let body = [0u8; 64];
+        let f = raw_file(&[(*b"AAAA", 0, 0, 64, 65)], &body);
+        let m = corrupt_msg(&f);
+        assert!(m.contains("AAAA") && m.contains("raw_len"), "{m}");
+        let f = raw_file(&[(*b"AAAA", 0, 0, 64, 63)], &body);
+        assert!(read_container(&f).is_err());
+    }
+
+    #[test]
+    fn nonzero_flags_ignored() {
+        let mut f = sample();
+        patch(&mut f, 12, &0xffff_ffffu32.to_le_bytes());
+        let c = read_container(&f).unwrap();
+        assert_eq!(c.section(*b"META").unwrap().unwrap(), b"hello meta");
     }
 }
