@@ -1,7 +1,7 @@
 //! The one-call-parse facade: `analyze_bytes` must reproduce
 //! `parse_report_v1` exactly (after `strip_ei_only` when run for ei-json),
 //! and `project` must select exactly what it is asked for.
-use axilog_api::project::{check_paths, project, validate_paths, TOP_LEVEL};
+use axilog_api::project::{check_paths, project, project_value, validate_paths, TOP_LEVEL};
 use axilog_api::{analyze_bytes, json_bytes, parse_report_v1, render, Outputs, ParseOpts};
 use serde_json::Value;
 
@@ -210,4 +210,62 @@ fn render_matches_parse_report_v1_and_ei() {
             );
         }
     }
+}
+
+#[test]
+fn project_value_equals_project() {
+    let option_sets = [
+        ParseOpts::default(),
+        ParseOpts::everything(),
+        ParseOpts {
+            replay: true,
+            skill_damage: true,
+            timeseries: true,
+            rotation: true,
+            modifiers: true,
+            ..Default::default()
+        },
+    ];
+    let path_sets: [&[&str]; 5] = [
+        &[],
+        &["blocks"],
+        &[
+            "blocks.replay",
+            "blocks.damage",
+            "blocks.series",
+            "blocks.contribution",
+            "blocks.boons",
+            "blocks.conditions",
+            "blocks.cc.taken_events",
+            "blocks.focus",
+        ],
+        &["blocks.missiles"],
+        &["blocks.cc.taken_events", "blocks.cc"],
+    ];
+    for rel in ["wvw-small.anon.zevtc", "pve/golem-kitty-kill.anon.zevtc"] {
+        let bytes = fixture(rel);
+        for opts in &option_sets {
+            let report = parse_report_v1(&bytes, opts, Some("x.zevtc")).unwrap();
+            let doc: Value = serde_json::from_slice(&json_bytes(&report).unwrap()).unwrap();
+            for set in path_sets {
+                let p = paths(set);
+                let got = project_value(&doc, &p).unwrap();
+                let want = project(&report, &p).unwrap();
+                assert_eq!(got, want, "{rel} {opts:?} {set:?}");
+                assert_eq!(
+                    json_bytes(&got).unwrap(),
+                    json_bytes(&want).unwrap(),
+                    "{rel} {opts:?} {set:?} bytes"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn project_value_rejects_unknown_block_paths() {
+    let doc = serde_json::json!({});
+    let err = project_value(&doc, &paths(&["blocks.nope"])).unwrap_err();
+    assert_eq!(err.path, "blocks.nope");
+    assert!(err.to_string().contains("blocks.nope"));
 }
