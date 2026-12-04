@@ -217,7 +217,9 @@ impl GainComputer {
                 t / (100.0 + t)
             }
             GainComputer::ByMultiplyingStack => {
-                let p = 100.0 * (1.0 + g / 100.0).powf(stack_f) - 100.0;
+                // libm, not the platform's C math library, so stored
+                // results are identical on every platform.
+                let p = 100.0 * libm::pow(1.0 + g / 100.0, stack_f) - 100.0;
                 p / (100.0 + p)
             }
             GainComputer::AtLeastNStacks(n) => if stack >= n { by_presence() } else { 0.0 },

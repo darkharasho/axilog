@@ -9,8 +9,9 @@ license.workspace = true
 axilog-core = { path = "../axilog-core" }
 axilog-schema = { path = "../axilog-schema" }
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+axilog-ei = { path = "../axilog-ei" }
+axlog-format = { path = "../axlog-format" }
 
 [dev-dependencies]
-axlog-format = { path = "../axlog-format" }
-axilog-ei = { path = "../axilog-ei" }
+sha2 = "0.10.9"

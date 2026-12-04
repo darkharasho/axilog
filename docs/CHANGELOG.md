@@ -14,11 +14,40 @@ output, all suites passing).
      heading and fails the Release job (AFTER npm publish) if it finds none. Work in
      progress may sit under `## Unreleased`, but that heading MUST become
      `## vX.Y.Z — YYYY-MM-DD` before the tag is pushed. -->
-## Unreleased
+## v1.20.0 — 2026-12-04
 
 ### Added
+- **Stored parse results (`RSLT` section, `.axlog` format 1.1).** An `.axlog`
+  can carry axilog's own native and ei-json output for one set of parse
+  options, stamped with `RESULTS_VERSION`, an options byte and the file name
+  it was written as. `parse`/`parseFromBuffer`/`parseAsync`/`parseBufferAsync`
+  on such a file return the stored output instead of analyzing when the
+  stamp matches this build, the call's options and the file's name, and the
+  file passes every section checksum and the checks a fresh parse makes.
+  Anything else is a normal parse, never stale numbers. The stored output
+  equals a fresh parse except that `axilog.version` names the axilog that
+  stored it. Readers that predate 1.1 skip the section.
+- `axlog_format::add_section` appends a section to an existing `.axlog`;
+  `axlog_format::check_axlog` and `Container::verify_crcs` check a file
+  without decoding events.
+- `axilog_api::render` / `json_bytes` (one render path shared by every
+  entry point), `axilog_api::project_value` (block projection over a native
+  JSON document, equal to `project`) and `axilog_api::results`
+  (`results_section`, `stored_hit`, `RESULTS_VERSION`,
+  `STORED_DEFAULT_OPTS`).
+- `examples/to_axlog --results` writes an `.axlog` with stored results.
 - `axlog_format::read_section_from` / `read_meta_from`: read one section through
   `Read + Seek` without loading the file.
+
+### Changed
+- Replay orientations (`atan2`) and damage-modifier gains (`pow`) use the
+  pure-Rust `libm` crate instead of the platform's C math library, so output
+  is bit-identical on every OS. No output changed on Linux x86_64.
+
+### Internal
+- `RESULTS_VERSION` guard (`crates/axilog-api/tests/results_version.rs`):
+  hashes each committed fixture's `.axlog` render and fails when parse
+  output changes without a `RESULTS_VERSION` bump. Runs on every CI platform.
 
 ## v1.19.0 — 2026-12-03
 

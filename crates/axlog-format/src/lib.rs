@@ -12,10 +12,12 @@ pub mod columns;
 pub mod tables;
 pub mod meta;
 pub mod file;
+pub mod results;
 
 pub use file::{
-    from_evtc_bytes, read_axlog, read_axlog_tables, read_meta, read_meta_from, to_evtc_bytes, write_axlog,
+    add_section, check_axlog, from_evtc_bytes, read_axlog, read_axlog_tables, read_meta, read_meta_from, to_evtc_bytes, write_axlog,
     AxlogFile, AxlogTables,
 };
 pub use meta::Meta;
 pub use tables::EventColumns;
+pub use results::{decode_results, encode_results, StoredResults, RSLT_ID};

@@ -1,8 +1,8 @@
 //! The one-call-parse facade: `analyze_bytes` must reproduce
 //! `parse_report_v1` exactly (after `strip_ei_only` when run for ei-json),
 //! and `project` must select exactly what it is asked for.
-use axilog_api::project::{check_paths, project, validate_paths, TOP_LEVEL};
-use axilog_api::{analyze_bytes, parse_report_v1, ParseOpts};
+use axilog_api::project::{check_paths, project, project_value, validate_paths, TOP_LEVEL};
+use axilog_api::{analyze_bytes, json_bytes, parse_report_v1, render, Outputs, ParseOpts};
 use serde_json::Value;
 
 fn fixture(rel: &str) -> Vec<u8> {
@@ -138,4 +138,134 @@ fn top_level_list_matches_the_real_document() {
     for k in v.as_object().unwrap().keys() {
         assert!(TOP_LEVEL.contains(&k.as_str()), "{k} missing from TOP_LEVEL");
     }
+}
+
+#[test]
+fn render_matches_parse_report_v1_and_ei() {
+    for rel in ["wvw-small.anon.zevtc", "pve/golem-kitty-kill.anon.zevtc"] {
+        let bytes = fixture(rel);
+        for opts in opt_sets() {
+            let want_native =
+                serde_json::to_string(&parse_report_v1(&bytes, &opts, Some("x.zevtc")).unwrap())
+                    .unwrap();
+            let mut a = analyze_bytes(&bytes, &opts, Some("x.zevtc"), true).unwrap();
+            let want_ei = axilog_ei::to_ei_json(&a.report, a.ei_replay.take().as_ref());
+
+            let both = render(
+                &bytes,
+                &opts,
+                Outputs {
+                    native: true,
+                    ei: true,
+                },
+                Some("x.zevtc"),
+            )
+            .unwrap();
+            let native = both.native.expect("native asked for");
+            assert_eq!(
+                serde_json::to_string(&native).unwrap(),
+                want_native,
+                "{rel} {opts:?} native"
+            );
+            assert_eq!(both.ei.expect("ei asked for"), want_ei, "{rel} {opts:?} ei");
+
+            let ei_only = render(
+                &bytes,
+                &opts,
+                Outputs {
+                    native: false,
+                    ei: true,
+                },
+                Some("x.zevtc"),
+            )
+            .unwrap();
+            assert!(ei_only.native.is_none());
+            assert_eq!(
+                ei_only.ei.expect("ei asked for"),
+                want_ei,
+                "{rel} {opts:?} ei only"
+            );
+
+            let native_only = render(
+                &bytes,
+                &opts,
+                Outputs {
+                    native: true,
+                    ei: false,
+                },
+                Some("x.zevtc"),
+            )
+            .unwrap();
+            assert!(native_only.ei.is_none());
+            assert_eq!(
+                serde_json::to_string(&native_only.native.unwrap()).unwrap(),
+                want_native
+            );
+
+            let parsed: Value = serde_json::from_slice(&json_bytes(&native).unwrap()).unwrap();
+            assert_eq!(
+                parsed,
+                serde_json::to_value(&native).unwrap(),
+                "{rel} {opts:?} json_bytes"
+            );
+        }
+    }
+}
+
+#[test]
+fn project_value_equals_project() {
+    let option_sets = [
+        ParseOpts::default(),
+        ParseOpts::everything(),
+        ParseOpts {
+            replay: true,
+            skill_damage: true,
+            timeseries: true,
+            rotation: true,
+            modifiers: true,
+            ..Default::default()
+        },
+    ];
+    let path_sets: [&[&str]; 5] = [
+        &[],
+        &["blocks"],
+        &[
+            "blocks.replay",
+            "blocks.damage",
+            "blocks.series",
+            "blocks.contribution",
+            "blocks.boons",
+            "blocks.conditions",
+            "blocks.cc.taken_events",
+            "blocks.focus",
+        ],
+        &["blocks.missiles"],
+        &["blocks.cc.taken_events", "blocks.cc"],
+    ];
+    for rel in ["wvw-small.anon.zevtc", "pve/golem-kitty-kill.anon.zevtc"] {
+        let bytes = fixture(rel);
+        for opts in &option_sets {
+            let report = parse_report_v1(&bytes, opts, Some("x.zevtc")).unwrap();
+            let doc: Value = serde_json::from_slice(&json_bytes(&report).unwrap()).unwrap();
+            for set in path_sets {
+                let p = paths(set);
+                let got = project_value(&doc, &p).unwrap();
+                let want = project(&report, &p).unwrap();
+                assert_eq!(got, want, "{rel} {opts:?} {set:?}");
+                assert_eq!(
+                    json_bytes(&got).unwrap(),
+                    json_bytes(&want).unwrap(),
+                    "{rel} {opts:?} {set:?} bytes"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn project_value_rejects_unknown_block_paths() {
+    let doc = serde_json::json!({});
+    let err = project_value(&doc, &paths(&["blocks.nope"])).unwrap_err();
+    assert_eq!(err.path, "blocks.nope");
+    assert!(err.to_string().contains("blocks.nope"));
 }

@@ -259,13 +259,27 @@ pub fn project(report: &v1::ReportV1, paths: &[String]) -> Result<Value, Box<dyn
         out.insert("blocks".into(), serde_json::to_value(blocks)?);
         return Ok(Value::Object(out));
     }
+    let blocks_out = pick_blocks(&paths, |name| block_value(blocks, name))?;
+    out.insert("blocks".into(), Value::Object(blocks_out));
+    Ok(Value::Object(out))
+}
+
+/// The selected parts of each block named by `paths` (each at least two
+/// segments, `blocks.<name>[.<sub>...]`), grouped so a block is looked up
+/// once however many paths reach into it. `lookup` returns a block's value
+/// by name, `None` when the document does not carry it. Shared by
+/// [`project`] and [`project_value`] so they pick identically.
+fn pick_blocks<E>(
+    paths: &[Vec<String>],
+    mut lookup: impl FnMut(&str) -> Result<Option<Value>, E>,
+) -> Result<Map<String, Value>, E> {
     let mut by_block: BTreeMap<&str, Vec<&[String]>> = BTreeMap::new();
-    for p in &paths {
+    for p in paths {
         by_block.entry(p[1].as_str()).or_default().push(&p[2..]);
     }
     let mut blocks_out = Map::new();
     for (name, subpaths) in by_block {
-        let Some(mut value) = block_value(blocks, name)? else { continue };
+        let Some(mut value) = lookup(name)? else { continue };
         if subpaths.iter().any(|s| s.is_empty()) {
             blocks_out.insert(name.to_owned(), value);
             continue;
@@ -278,6 +292,38 @@ pub fn project(report: &v1::ReportV1, paths: &[String]) -> Result<Value, Box<dyn
         }
         blocks_out.insert(name.to_owned(), Value::Object(picked));
     }
+    Ok(blocks_out)
+}
+
+/// [`project`] over an already-serialized native document: the same
+/// output, without the typed report. Paths are validated against the
+/// static key tree ([`check_paths`] rules, normalized like [`validate_paths`]).
+/// The always-kept keys present in `doc` are copied (`warnings` only when
+/// present); a block absent or `null` in `doc` is left out.
+pub fn project_value(doc: &Value, paths: &[String]) -> Result<Value, ProjectionError> {
+    let paths = walk_all(&static_tree(), paths)?;
+    let mut out = Map::new();
+    for &key in ALWAYS_KEPT {
+        if let Some(v) = doc.get(key) {
+            out.insert(key.to_owned(), v.clone());
+        }
+    }
+    let doc_blocks = doc.get("blocks").and_then(Value::as_object);
+    let blocks_out = if paths.is_empty() {
+        Map::new()
+    } else if paths.iter().any(|p| p.len() == 1) {
+        doc_blocks
+            .map(|b| b.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect())
+            .unwrap_or_default()
+    } else {
+        let lookup = |name: &str| -> Result<Option<Value>, std::convert::Infallible> {
+            Ok(doc_blocks.and_then(|b| b.get(name)).filter(|v| !v.is_null()).cloned())
+        };
+        match pick_blocks(&paths, lookup) {
+            Ok(m) => m,
+            Err(never) => match never {},
+        }
+    };
     out.insert("blocks".into(), Value::Object(blocks_out));
     Ok(Value::Object(out))
 }
