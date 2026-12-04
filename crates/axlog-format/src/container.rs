@@ -53,6 +53,8 @@ pub struct Container<'a> {
     bytes: &'a [u8],
     pub version: (u16, u16),
     entries: Vec<Entry>,
+    /// What the inflation budget has left after every section's `raw_len`.
+    spare_budget: u64,
 }
 
 fn name(id: SectionId) -> String {
@@ -203,10 +205,17 @@ pub fn read_container(bytes: &[u8]) -> Result<Container<'_>, FormatError> {
         bytes,
         version: (major, minor),
         entries,
+        spare_budget: cap - raw_total,
     })
 }
 
 impl<'a> Container<'a> {
+    /// The file's inflation budget (64 times its size, floor 1 MiB) minus every section's
+    /// `raw_len`. Zstd columns (tag 14) in the tables a reader decodes must fit in this.
+    pub fn spare_budget(&self) -> u64 {
+        self.spare_budget
+    }
+
     /// Ids of all sections present, in file order.
     pub fn ids(&self) -> impl Iterator<Item = SectionId> + '_ {
         self.entries.iter().map(|e| e.id)

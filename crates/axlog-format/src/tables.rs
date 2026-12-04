@@ -16,7 +16,10 @@ pub fn encode_head(h: &EvtcHeader, trailing: &[u8]) -> Vec<u8> {
 }
 
 pub fn decode_head(b: &[u8]) -> Result<(EvtcHeader, Vec<u8>), FormatError> {
-    let r = ColumnReader::parse(b)?;
+    head_from(&ColumnReader::parse(b)?)
+}
+
+pub(crate) fn head_from(r: &ColumnReader<'_>) -> Result<(EvtcHeader, Vec<u8>), FormatError> {
     if r.rows() != 1 {
         return Err(FormatError::Corrupt("head section must have one row".into()));
     }
@@ -49,7 +52,10 @@ pub fn encode_agents(a: &[EvtcAgent]) -> Vec<u8> {
 }
 
 pub fn decode_agents(b: &[u8]) -> Result<Vec<EvtcAgent>, FormatError> {
-    let r = ColumnReader::parse(b)?;
+    agents_from(&ColumnReader::parse(b)?)
+}
+
+pub(crate) fn agents_from(r: &ColumnReader<'_>) -> Result<Vec<EvtcAgent>, FormatError> {
     let addr = r.scalars::<u64>("addr")?;
     let prof = r.scalars::<u32>("prof")?;
     let is_elite = r.scalars::<u32>("is_elite")?;
@@ -86,7 +92,10 @@ pub fn encode_skills(s: &[EvtcSkill]) -> Vec<u8> {
 }
 
 pub fn decode_skills(b: &[u8]) -> Result<Vec<EvtcSkill>, FormatError> {
-    let r = ColumnReader::parse(b)?;
+    skills_from(&ColumnReader::parse(b)?)
+}
+
+pub(crate) fn skills_from(r: &ColumnReader<'_>) -> Result<Vec<EvtcSkill>, FormatError> {
     let id = r.scalars::<i32>("id")?;
     let name = r.bytes::<[u8; 64]>("name")?;
     Ok((0..r.rows()).map(|i| EvtcSkill { id: id[i], name: name[i] }).collect())
@@ -181,7 +190,11 @@ impl<'a> EventColumns<'a> {
     /// Parse and check an encoded `EVNT` section. Every required column must be present with
     /// its expected type tag; unknown columns are ignored.
     pub fn parse(b: &'a [u8]) -> Result<Self, FormatError> {
-        let r = ColumnReader::parse(b)?;
+        Self::from_reader(&ColumnReader::parse(b)?)
+    }
+
+    /// Like [`parse`](Self::parse), over an already parsed table.
+    pub(crate) fn from_reader(r: &ColumnReader<'a>) -> Result<Self, FormatError> {
         const U8: u8 = <u8 as Scalar>::TAG;
         const U16: u8 = <u16 as Scalar>::TAG;
         const U32: u8 = <u32 as Scalar>::TAG;

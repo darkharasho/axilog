@@ -133,15 +133,19 @@ fn zstd_columns_refused_inside_compressed_section() {
             other => panic!("expected Corrupt, got {other:?}"),
         }
     }
-    // The same table stored uncompressed is judged by its own size: 64x of ~1 MiB allows the
-    // claim, so the reader gets as far as inflating and fails on the bogus frame instead.
+    // The same table stored uncompressed makes the file ~1 MiB: 64x that leaves room for the
+    // claim in the file's budget, so the reader passes the budget check and fails later (on
+    // the missing columns) instead.
     let file0 = write_container(&[
         (*b"HEAD", Codec::Zstd, &head),
         (*b"AGNT", Codec::Zstd, &agnt),
         (*b"SKIL", Codec::Zstd, &skil),
         (*b"EVNT", Codec::None, &evnt),
     ]);
-    assert!(read_axlog_tables(&file0).is_err());
+    match read_axlog_tables(&file0).map(|_| ()) {
+        Err(FormatError::Corrupt(m)) => assert!(!m.contains("budget"), "{m}"),
+        other => panic!("expected Corrupt, got {other:?}"),
+    }
 }
 
 #[test]
@@ -230,3 +234,64 @@ fn duplicate_extra_ids_panic() {
     f.extra.push(Section { id: *b"VIEW", data: vec![2] });
     let _ = write_axlog(&f);
 }
+
+/// `n` all-zero events: each `EVNT` column compresses to a few bytes.
+fn zero_events_evtc(n: usize) -> Vec<u8> {
+    let e = Evtc {
+        header: EvtcHeader { build: *b"20240101", revision: 1, boss_id: 0, tail: 0 },
+        agents: vec![],
+        skills: vec![],
+        events: vec![
+            EvtcEvent {
+                time: 0, src_agent: 0, dst_agent: 0, value: 0, buff_dmg: 0, overstack: 0,
+                skillid: 0, src_instid: 0, dst_instid: 0, src_master_instid: 0,
+                dst_master_instid: 0, iff: 0, buff: 0, result: 0, is_activation: 0,
+                is_buffremove: 0, is_ninety: 0, is_fifty: 0, is_moving: 0, is_statechange: 0,
+                is_flanking: 0, is_shields: 0, is_offcycle: 0, pad: 0,
+            };
+            n
+        ],
+        trailing: vec![],
+    };
+    render_evtc(&e)
+}
+
+/// Rewrap a file's sections, keeping each one's codec, plus `extra` sections.
+fn rewrap(file: &[u8], extra: &[(axlog_format::SectionId, axlog_format::Codec, &[u8])]) -> Vec<u8> {
+    use axlog_format::Codec;
+    let c = axlog_format::read_container(file).unwrap();
+    let secs: Vec<(axlog_format::SectionId, Codec, Vec<u8>)> = c
+        .ids()
+        .map(|id| {
+            let codec = if c.codec(id) == Some(0) { Codec::None } else { Codec::Zstd };
+            (id, codec, c.section(id).unwrap().unwrap())
+        })
+        .collect();
+    let mut refs: Vec<_> = secs.iter().map(|(i, k, d)| (*i, *k, d.as_slice())).collect();
+    refs.extend_from_slice(extra);
+    axlog_format::write_container(&refs)
+}
+
+#[test]
+fn zstd_columns_share_the_file_inflation_budget() {
+    use axlog_format::Codec;
+    // 10k zero events: EVNT's zstd columns declare 640 KB, the file is a few KB, so the
+    // budget is the 1 MiB floor. A 500 KB zero-filled extra section (a tiny zstd frame)
+    // fits the container on its own, and EVNT fits a per-table cap on its own, but the two
+    // together are over the file's budget.
+    let base = write_axlog(&from_evtc_bytes(&zero_events_evtc(10_000), Meta::default()).unwrap());
+    assert!(read_axlog_tables(&base).is_ok());
+    let pad = vec![0u8; 500_000];
+    let small = vec![0u8; 100_000];
+    let ok = rewrap(&base, &[(*b"PADD", Codec::Zstd, &small)]);
+    assert!((ok.len() as u64) * 64 < 1 << 20, "the floor must be the budget");
+    assert!(read_axlog_tables(&ok).is_ok());
+    let over = rewrap(&base, &[(*b"PADD", Codec::Zstd, &pad)]);
+    for result in [read_axlog(&over).map(|_| ()), read_axlog_tables(&over).map(|_| ())] {
+        match result {
+            Err(FormatError::Corrupt(m)) => assert!(m.contains("budget"), "{m}"),
+            other => panic!("expected Corrupt, got {other:?}"),
+        }
+    }
+}
+

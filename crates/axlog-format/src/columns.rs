@@ -181,6 +181,8 @@ impl ColumnWriter {
 pub struct ColumnReader<'a> {
     rows: usize,
     cols: Vec<(&'a str, u8, &'a [u8])>,
+    /// Sum of the zstd columns' declared raw lengths.
+    zstd_raw_total: u64,
 }
 
 /// Where a column's plain bytes come from.
@@ -210,7 +212,17 @@ impl<'a> ColumnReader<'a> {
     /// fixed-width columns hold exactly `rows * width` bytes, and that compressed columns of a
     /// known inner type declare exactly that many raw bytes, within a cap. Unknown tags, and
     /// compressed columns of an unknown inner tag, are accepted at any length. Allocates nothing proportional to `rows`; decompresses nothing.
+    ///
+    /// The zstd columns' raw lengths may total at most 64 times the table's size (floor
+    /// 1 MiB). A whole-file reader uses [`parse_capped`](Self::parse_capped) with the file's
+    /// remaining budget instead.
     pub fn parse(b: &'a [u8]) -> Result<Self, FormatError> {
+        Self::parse_capped(b, (b.len() as u64).saturating_mul(64).max(1 << 20))
+    }
+
+    /// Like [`parse`](Self::parse), with the zstd columns' raw lengths capped at `raw_cap`
+    /// bytes in total.
+    pub fn parse_capped(b: &'a [u8], raw_cap: u64) -> Result<Self, FormatError> {
         let trunc = |w: &str| FormatError::Truncated { what: format!("column table {w}") };
         if b.len() < 6 {
             return Err(trunc("header"));
@@ -239,11 +251,6 @@ impl<'a> ColumnReader<'a> {
                 return Err(bad(format!("duplicate column {name}")));
             }
         }
-        // Compressed columns may not claim more than 64 times the table's own size (floor
-        // 1 MiB) in total. The `.axlog` reader only accepts zstd columns in sections stored
-        // uncompressed (`file.rs`), so the table is file bytes and this bounds the inflated
-        // size by 64 times the file, as the container does for whole sections.
-        let raw_cap = (b.len() as u64).saturating_mul(64).max(1 << 20);
         let mut raw_total = 0u64;
         let mut cols = Vec::with_capacity(dir.len());
         for (name, tag, len) in dir {
@@ -272,13 +279,20 @@ impl<'a> ColumnReader<'a> {
                 }
                 raw_total = raw_total.saturating_add(raw_len);
                 if raw_total > raw_cap {
-                    return Err(bad(format!("column {name}: decompressed size over the {raw_cap}-byte cap")));
+                    return Err(bad(format!(
+                        "column {name}: zstd columns over the {raw_cap}-byte inflation budget"
+                    )));
                 }
             }
             cols.push((name, tag, data));
             pos = end;
         }
-        Ok(Self { rows, cols })
+        Ok(Self { rows, cols, zstd_raw_total: raw_total })
+    }
+
+    /// Sum of the zstd columns' declared raw lengths, known and opaque alike.
+    pub fn zstd_raw_total(&self) -> u64 {
+        self.zstd_raw_total
     }
 
     pub fn rows(&self) -> usize {

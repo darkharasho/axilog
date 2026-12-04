@@ -6,8 +6,8 @@ use crate::error::FormatError;
 use crate::evtc::{parse_evtc, render_evtc, Evtc, EvtcAgent, EvtcHeader, EvtcSkill};
 use crate::meta::{decode_meta, encode_meta, Meta, META_ID};
 use crate::tables::{
-    decode_agents, decode_head, decode_skills, encode_agents, encode_events, encode_head,
-    encode_skills, EventColumns,
+    agents_from, encode_agents, encode_events, encode_head, encode_skills, head_from,
+    skills_from, EventColumns,
 };
 use std::borrow::Cow;
 
@@ -95,34 +95,59 @@ pub fn read_axlog_tables(bytes: &[u8]) -> Result<AxlogTables, FormatError> {
 }
 
 /// Fetch a required column-table section. Uncompressed sections are borrowed from the file.
-/// A zstd column (tag 14) is refused inside a compressed section: its size cap is relative to
-/// the table's bytes, so nesting it in an inflated section would multiply the container's
-/// 64x-the-file bound. Only the directory is read here; nothing is inflated.
-fn table<'a>(c: &Container<'a>, id: SectionId) -> Result<Cow<'a, [u8]>, FormatError> {
+fn section_bytes<'a>(c: &Container<'a>, id: SectionId) -> Result<Cow<'a, [u8]>, FormatError> {
+    c.section_ref(id)?.ok_or_else(|| {
+        FormatError::Corrupt(format!("missing section {}", String::from_utf8_lossy(&id)))
+    })
+}
+
+/// Parse a column table from a section. Its zstd columns (tag 14) draw on `budget`, the
+/// file's inflation budget left after the sections and the tables parsed before it; only the
+/// directory is read, nothing is inflated. A zstd column is refused inside a compressed
+/// section, so compression never nests.
+fn table<'b>(
+    c: &Container<'_>,
+    id: SectionId,
+    data: &'b [u8],
+    budget: &mut u64,
+) -> Result<ColumnReader<'b>, FormatError> {
     let name = String::from_utf8_lossy(&id).into_owned();
-    let data =
-        c.section_ref(id)?.ok_or_else(|| FormatError::Corrupt(format!("missing section {name}")))?;
-    if c.codec(id) != Some(Codec::None as u8) && ColumnReader::parse(&data)?.has_zstd_columns() {
+    // The directory is checked against the budget below, after the nesting rule, so a
+    // nested zstd column is reported as such.
+    let r = ColumnReader::parse_capped(data, u64::MAX)?;
+    if c.codec(id) != Some(Codec::None as u8) && r.has_zstd_columns() {
         return Err(FormatError::Corrupt(format!(
             "section {name}: zstd columns inside a compressed section"
         )));
     }
-    Ok(data)
+    let need = r.zstd_raw_total();
+    if need > *budget {
+        return Err(FormatError::Corrupt(format!(
+            "section {name}: zstd columns declare {need} bytes, over the {} bytes left of the \
+             file's inflation budget",
+            *budget
+        )));
+    }
+    *budget -= need;
+    Ok(r)
 }
 
 fn read_tables(c: &Container<'_>) -> Result<AxlogTables, FormatError> {
-    let need = |id: SectionId| table(c, id);
     let meta = match c.section(META_ID)? {
         Some(b) => decode_meta(&b)?,
         None => Meta::default(),
     };
-    let (header, trailing) = decode_head(&need(HEAD_ID)?)?;
-    let agents = decode_agents(&need(AGNT_ID)?)?;
-    let skills = decode_skills(&need(SKIL_ID)?)?;
+    let mut budget = c.spare_budget();
+    let head = section_bytes(c, HEAD_ID)?;
+    let (header, trailing) = head_from(&table(c, HEAD_ID, &head, &mut budget)?)?;
+    let agnt = section_bytes(c, AGNT_ID)?;
+    let agents = agents_from(&table(c, AGNT_ID, &agnt, &mut budget)?)?;
+    let skil = section_bytes(c, SKIL_ID)?;
+    let skills = skills_from(&table(c, SKIL_ID, &skil, &mut budget)?)?;
     // Borrowed when stored uncompressed (the writer's choice for `EVNT`, whose columns are
     // compressed one by one), so the section is not copied before its columns are inflated.
-    let evnt = need(EVNT_ID)?;
-    let events = EventColumns::parse(&evnt)?.into_owned();
+    let evnt = section_bytes(c, EVNT_ID)?;
+    let events = EventColumns::from_reader(&table(c, EVNT_ID, &evnt, &mut budget)?)?.into_owned();
     Ok(AxlogTables { meta, header, agents, skills, trailing, events })
 }
 
