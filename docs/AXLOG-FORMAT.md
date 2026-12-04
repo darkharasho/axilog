@@ -66,9 +66,20 @@ frame             one zstd frame that inflates to exactly raw_len bytes
 
 A reader asking for a column of type T accepts either tag T or tag 14 with inner tag T, and
 gives the same values. Each zstd column is a separate frame, so a reader can inflate a table's
-columns in parallel; `axlog-format` does, on scoped threads. A reader refuses a table whose
-zstd columns declare more than 64 times the table's own byte length in total (floor 1 MiB),
-before inflating anything. Blob columns (tag 13) are never zstd columns.
+columns in parallel; `axlog-format` does, on scoped threads. Blob columns (tag 13) are never
+zstd columns.
+
+Size bound, checked from the directories before anything is inflated:
+
+- Zstd columns are only allowed in a section stored with codec 0. A column table in a codec-1
+  section that contains a tag-14 column is corrupt, so compression never nests.
+- In a table, the zstd columns' `raw_len` values may total at most 64 times the table's byte
+  length (floor 1 MiB).
+
+Together these keep every inflated byte within the container's rule. A codec-1 section
+inflates to at most 64 times the file size. Codec-0 tables are bytes of the file, so their
+zstd columns inflate to at most 64 times the file size in total, plus the 1 MiB floor per
+table.
 
 | Tag | Type | Width |
 |---|---|---|

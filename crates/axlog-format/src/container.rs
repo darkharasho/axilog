@@ -184,6 +184,11 @@ impl<'a> Container<'a> {
         self.entries.iter().map(|e| e.id)
     }
 
+    /// The codec a section is stored with (0 = none, 1 = zstd), or `None` if absent.
+    pub fn codec(&self, id: SectionId) -> Option<u8> {
+        self.entries.iter().find(|e| e.id == id).map(|e| e.codec)
+    }
+
     /// Decode one section: verify its crc, then decompress. `Ok(None)` if absent.
     pub fn section(&self, id: SectionId) -> Result<Option<Vec<u8>>, FormatError> {
         Ok(self.section_ref(id)?.map(Cow::into_owned))

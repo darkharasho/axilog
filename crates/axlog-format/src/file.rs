@@ -1,5 +1,6 @@
 //! The public `.axlog` file API: whole-file read and write, and EVTC conversion.
 
+use crate::columns::ColumnReader;
 use crate::container::{read_container, write_container, Codec, Container, Section, SectionId};
 use crate::error::FormatError;
 use crate::evtc::{parse_evtc, render_evtc, Evtc, EvtcAgent, EvtcHeader, EvtcSkill};
@@ -8,6 +9,7 @@ use crate::tables::{
     decode_agents, decode_head, decode_skills, encode_agents, encode_events, encode_head,
     encode_skills, EventColumns,
 };
+use std::borrow::Cow;
 
 pub const HEAD_ID: SectionId = *b"HEAD";
 pub const AGNT_ID: SectionId = *b"AGNT";
@@ -92,12 +94,24 @@ pub fn read_axlog_tables(bytes: &[u8]) -> Result<AxlogTables, FormatError> {
     read_tables(&c)
 }
 
+/// Fetch a required column-table section. Uncompressed sections are borrowed from the file.
+/// A zstd column (tag 14) is refused inside a compressed section: its size cap is relative to
+/// the table's bytes, so nesting it in an inflated section would multiply the container's
+/// 64x-the-file bound. Only the directory is read here; nothing is inflated.
+fn table<'a>(c: &Container<'a>, id: SectionId) -> Result<Cow<'a, [u8]>, FormatError> {
+    let name = String::from_utf8_lossy(&id).into_owned();
+    let data =
+        c.section_ref(id)?.ok_or_else(|| FormatError::Corrupt(format!("missing section {name}")))?;
+    if c.codec(id) != Some(Codec::None as u8) && ColumnReader::parse(&data)?.has_zstd_columns() {
+        return Err(FormatError::Corrupt(format!(
+            "section {name}: zstd columns inside a compressed section"
+        )));
+    }
+    Ok(data)
+}
+
 fn read_tables(c: &Container<'_>) -> Result<AxlogTables, FormatError> {
-    let need = |id: SectionId| {
-        c.section(id)?.ok_or_else(|| {
-            FormatError::Corrupt(format!("missing section {}", String::from_utf8_lossy(&id)))
-        })
-    };
+    let need = |id: SectionId| table(c, id);
     let meta = match c.section(META_ID)? {
         Some(b) => decode_meta(&b)?,
         None => Meta::default(),
@@ -107,9 +121,7 @@ fn read_tables(c: &Container<'_>) -> Result<AxlogTables, FormatError> {
     let skills = decode_skills(&need(SKIL_ID)?)?;
     // Borrowed when stored uncompressed (the writer's choice for `EVNT`, whose columns are
     // compressed one by one), so the section is not copied before its columns are inflated.
-    let evnt = c.section_ref(EVNT_ID)?.ok_or_else(|| {
-        FormatError::Corrupt(format!("missing section {}", String::from_utf8_lossy(&EVNT_ID)))
-    })?;
+    let evnt = need(EVNT_ID)?;
     let events = EventColumns::parse(&evnt)?.into_owned();
     Ok(AxlogTables { meta, header, agents, skills, trailing, events })
 }

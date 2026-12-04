@@ -264,13 +264,23 @@ impl<'a> EventColumns<'a> {
     /// ranges mapped on scoped threads, each writing its own part of the output, so the
     /// output's first-touch cost is spread over the threads too.
     pub fn map<R: Send>(&self, f: impl Fn(&EvtcEvent) -> R + Sync) -> Vec<R> {
-        let n = self.rows;
         let threads = std::thread::available_parallelism()
             .map_or(1, |t| t.get())
             .min(MAX_MAP_THREADS)
-            .min(n / MIN_ROWS_PER_THREAD);
+            .min(self.rows / MIN_ROWS_PER_THREAD);
+        self.map_threads(f, threads)
+    }
+
+    /// [`map`](Self::map) on at most `threads` threads (1 = this thread only). Separate so
+    /// tests can force the parallel path on any machine.
+    pub(crate) fn map_threads<R: Send>(
+        &self,
+        f: impl Fn(&EvtcEvent) -> R + Sync,
+        threads: usize,
+    ) -> Vec<R> {
+        let n = self.rows;
         let mut out = Vec::with_capacity(n);
-        if threads <= 1 {
+        if threads <= 1 || n == 0 {
             self.for_each(|e| out.push(f(e)));
             return out;
         }
@@ -285,12 +295,14 @@ impl<'a> EventColumns<'a> {
                     self.for_range(start, end, self.time_before(start), |e| {
                         slots.next().expect("one slot per row").write(f(e));
                     });
+                    // The SAFETY argument below needs every slot written.
+                    assert!(slots.next().is_none(), "rows {start}..{end}: slot left unwritten");
                 });
             }
         });
         // SAFETY: the chunks cover `out`'s first `n` spare slots, the scope joined every
-        // thread (a panic in one propagates before this line), and each thread wrote every
-        // slot of its chunk: `for_range` visits exactly `end - start` rows.
+        // thread (a panic in one, including the assert above, propagates before this line),
+        // and each thread wrote every slot of its chunk.
         unsafe { out.set_len(n) };
         out
     }
@@ -497,6 +509,40 @@ mod tests {
         assert_eq!(cols.to_vec(), ev);
         let empty = encode_events(&[]);
         assert!(EventColumns::parse(&empty).unwrap().map(|e| e.time).is_empty());
+    }
+
+    #[test]
+    fn forced_parallel_map_matches_serial() {
+        for n in [1usize, 3, 1000, 4097] {
+            let ev = events(n);
+            let b = encode_events(&ev);
+            let cols = EventColumns::parse(&b).unwrap();
+            let serial = cols.map_threads(|e| e.clone(), 1);
+            assert_eq!(serial, ev);
+            for threads in [2, 4, 7] {
+                assert_eq!(cols.map_threads(|e| e.clone(), threads), ev, "{n} rows, {threads} threads");
+            }
+        }
+        let empty = encode_events(&[]);
+        assert!(EventColumns::parse(&empty).unwrap().map_threads(|e| e.time, 4).is_empty());
+    }
+
+    #[test]
+    #[should_panic]
+    fn panic_in_parallel_map_propagates() {
+        let ev = events(1000);
+        let b = encode_events(&ev);
+        let cols = EventColumns::parse(&b).unwrap();
+        let bad = ev[777].clone();
+        // Rows hold heap data, so a half-initialised output would be visible to a leak or
+        // double-free checker; the panic must surface before `set_len`.
+        let _ = cols.map_threads(
+            |e| {
+                assert!(*e != bad, "row 777");
+                vec![e.time; 4]
+            },
+            4,
+        );
     }
 
     #[test]

@@ -1426,6 +1426,7 @@ Each row is one bench run with both arms; `ratio` = `.axlog` / `.zevtc`.
 | 3d | 3b, rows built by one indexed loop over exact-length column slices | 9.7959 ms | 5.8874 ms | 0.60 |
 | 3e | 3d, rows mapped into `Vec<RawEvent>` in parallel row ranges; uncompressed `EVNT` borrowed, not copied | 9.7649 ms | 3.8514 ms | **0.39** |
 | final | 3e, two confirming runs | 9.8063 / 9.9838 ms | 3.9156 / 3.8491 ms | **0.40 / 0.39** |
+| review fix | zstd columns refused inside compressed sections (directory check); thread counts injectable; worker slot check | 9.6879 ms | 3.8009 ms | **0.39** |
 
 Option 4 (a lower zstd level for `EVNT`) was not needed. It would not have
 helped: zstd's decompression speed on this section is the same at every level
@@ -1456,8 +1457,9 @@ helped: zstd's decompression speed on this section is the same at every level
 
 - New column type tag **14, zstd column**: inner tag, `raw_len`, one zstd
   frame. Any fixed-width column may use it, and readers accept either form.
-  The total declared size is capped at 64× the table's bytes (floor 1 MiB) and
-  checked before anything is inflated.
+  It is only allowed in a section stored with codec 0, and a table's declared
+  total is capped at 64× its bytes (floor 1 MiB). Both are checked before
+  anything is inflated, so inflated data stays within 64× the file size.
 - The writer emits every `EVNT` column as tag 14 and stores `EVNT` with codec
   0. Readers still decode the earlier layout (plain columns in a zstd
   section). No existing tag or column name changed meaning.

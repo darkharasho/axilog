@@ -232,7 +232,9 @@ impl<'a> ColumnReader<'a> {
             dir.push((name, tag, len));
         }
         // Compressed columns may not claim more than 64 times the table's own size (floor
-        // 1 MiB) in total, the same bound the container puts on a section's raw_len.
+        // 1 MiB) in total. The `.axlog` reader only accepts zstd columns in sections stored
+        // uncompressed (`file.rs`), so the table is file bytes and this bounds the inflated
+        // size by 64 times the file, as the container does for whole sections.
         let raw_cap = (b.len() as u64).saturating_mul(64).max(1 << 20);
         let mut raw_total = 0u64;
         let mut cols = Vec::with_capacity(dir.len());
@@ -299,9 +301,36 @@ impl<'a> ColumnReader<'a> {
         }
     }
 
+    /// True if any column is stored as a [`TAG_ZSTD`] column.
+    pub fn has_zstd_columns(&self) -> bool {
+        self.cols.iter().any(|c| c.1 == TAG_ZSTD)
+    }
+
     /// Like [`plain`](Self::plain) for several columns at once, decompressing the compressed
     /// ones in parallel (scoped threads, largest first) when there is enough data to pay off.
     pub fn plain_many(&self, wanted: &[(&str, u8)]) -> Result<Vec<Cow<'a, [u8]>>, FormatError> {
+        let total: usize = wanted
+            .iter()
+            .filter_map(|&(name, tag)| match self.source(name, tag) {
+                Ok(Source::Zstd { raw_len, .. }) => Some(raw_len),
+                _ => None,
+            })
+            .sum();
+        let threads = if total < PARALLEL_MIN_RAW {
+            1
+        } else {
+            std::thread::available_parallelism().map_or(1, |n| n.get()).min(MAX_THREADS)
+        };
+        self.plain_many_threads(wanted, threads)
+    }
+
+    /// [`plain_many`](Self::plain_many) on at most `threads` threads (1 = this thread only).
+    /// Separate so tests can force the parallel path on any machine.
+    pub(crate) fn plain_many_threads(
+        &self,
+        wanted: &[(&str, u8)],
+        threads: usize,
+    ) -> Result<Vec<Cow<'a, [u8]>>, FormatError> {
         let sources = wanted
             .iter()
             .map(|&(name, tag)| self.source(name, tag))
@@ -315,15 +344,7 @@ impl<'a> ColumnReader<'a> {
             })
             .collect();
         jobs.sort_by_key(|&(_, raw_len, _)| std::cmp::Reverse(raw_len));
-        let total: usize = jobs.iter().map(|j| j.1).sum();
-        let threads = if total < PARALLEL_MIN_RAW {
-            1
-        } else {
-            std::thread::available_parallelism()
-                .map_or(1, |n| n.get())
-                .min(MAX_THREADS)
-                .min(jobs.len())
-        };
+        let threads = threads.min(jobs.len());
         let mut inflated: Vec<Option<Vec<u8>>> = vec![None; wanted.len()];
         let run = |next: &std::sync::atomic::AtomicUsize| {
             let mut done = Vec::new();
@@ -449,6 +470,48 @@ mod tests {
         d.extend_from_slice(&raw_len.to_le_bytes());
         d.extend_from_slice(frame);
         d
+    }
+
+    #[test]
+    fn parallel_inflate_matches_serial() {
+        let (a, b, _, bytes) = mixed(5_000);
+        let r = ColumnReader::parse(&bytes).unwrap();
+        let want = [("a", TAG_U64), ("b", TAG_U8), ("c", TAG_BYTES4)];
+        let serial = r.plain_many_threads(&want, 1).unwrap();
+        for threads in [2, 3, 4, 16] {
+            assert_eq!(r.plain_many_threads(&want, threads).unwrap(), serial, "{threads} threads");
+        }
+        assert_eq!(&*serial[1], b.as_slice());
+        assert_eq!(serial[0].len(), a.len() * 8);
+    }
+
+    #[test]
+    fn parallel_inflate_corrupt_frame_errors() {
+        // Three zstd columns; the middle one's frame is garbage. Forced onto 4 threads.
+        let rows = 5_000usize;
+        let good = zstd::bulk::compress(&vec![3u8; rows], 3).unwrap();
+        let cols: [(&str, Vec<u8>); 3] = [
+            ("a", zcol(TAG_U8, rows as u64, &good)),
+            ("b", zcol(TAG_U8, rows as u64, &[0xde, 0xad, 0xbe, 0xef, 1, 2, 3])),
+            ("c", zcol(TAG_U8, rows as u64, &good)),
+        ];
+        let mut t = (rows as u32).to_le_bytes().to_vec();
+        t.extend_from_slice(&3u16.to_le_bytes());
+        for (name, data) in &cols {
+            t.extend_from_slice(&[1, name.as_bytes()[0], TAG_ZSTD]);
+            t.extend_from_slice(&(data.len() as u64).to_le_bytes());
+        }
+        for (_, data) in &cols {
+            t.extend_from_slice(data);
+        }
+        let r = ColumnReader::parse(&t).unwrap();
+        let want = [("a", TAG_U8), ("b", TAG_U8), ("c", TAG_U8)];
+        for threads in [1, 2, 4] {
+            match r.plain_many_threads(&want, threads) {
+                Err(FormatError::Corrupt(m)) => assert!(m.contains("column b"), "{m}"),
+                other => panic!("{threads} threads: expected Corrupt, got {other:?}"),
+            }
+        }
     }
 
     #[test]

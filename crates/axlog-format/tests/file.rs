@@ -88,6 +88,63 @@ fn tables_match_whole_file_read() {
 }
 
 #[test]
+fn zstd_columns_refused_inside_compressed_section() {
+    use axlog_format::columns::{TAG_BLOB, TAG_U64, TAG_ZSTD};
+    use axlog_format::{write_container, Codec};
+    // An EVNT table with one zstd column claiming 7M u64 rows (56 MB). A 900 KB blob of zeros
+    // makes the table big enough that its own 64x cap (~57.6 MB) would allow that, and keeps
+    // the section under the container's 1 MiB floor, but the section is zstd-coded, so the
+    // whole file is only a few KB. The reader must refuse before inflating any column (no
+    // 56 MB allocation).
+    let rows: u32 = 7_000_000;
+    let raw_len = rows as u64 * 8;
+    let mut zcol = vec![TAG_U64];
+    zcol.extend_from_slice(&raw_len.to_le_bytes());
+    zcol.extend_from_slice(&[0x28, 0xb5, 0x2f, 0xfd]); // a frame header, never inflated
+    let blob = vec![0u8; 900_000];
+    let mut evnt = rows.to_le_bytes().to_vec();
+    evnt.extend_from_slice(&2u16.to_le_bytes());
+    for (name, tag, len) in [("time", TAG_ZSTD, zcol.len()), ("filler", TAG_BLOB, blob.len())] {
+        evnt.push(name.len() as u8);
+        evnt.extend_from_slice(name.as_bytes());
+        evnt.push(tag);
+        evnt.extend_from_slice(&(len as u64).to_le_bytes());
+    }
+    evnt.extend_from_slice(&zcol);
+    evnt.extend_from_slice(&blob);
+
+    // Real HEAD/AGNT/SKIL from a valid file, re-wrapped with the hostile EVNT.
+    let good = write_axlog(&from_evtc_bytes(&synthetic_evtc(), meta()).unwrap());
+    let c = axlog_format::read_container(&good).unwrap();
+    let sec = |id: [u8; 4]| c.section(id).unwrap().unwrap();
+    let (head, agnt, skil) = (sec(*b"HEAD"), sec(*b"AGNT"), sec(*b"SKIL"));
+    let file = write_container(&[
+        (*b"HEAD", Codec::Zstd, &head),
+        (*b"AGNT", Codec::Zstd, &agnt),
+        (*b"SKIL", Codec::Zstd, &skil),
+        (*b"EVNT", Codec::Zstd, &evnt),
+    ]);
+    assert!((file.len() as u64) * 64 < raw_len, "budget must be well under the claim");
+    for result in [read_axlog(&file).map(|_| ()), read_axlog_tables(&file).map(|_| ())] {
+        match result {
+            Err(FormatError::Corrupt(m)) => {
+                assert!(m.contains("EVNT") && m.contains("compressed section"), "{m}")
+            }
+            other => panic!("expected Corrupt, got {other:?}"),
+        }
+    }
+    // The same table stored uncompressed is judged by its own size: 64x of ~1 MiB allows the
+    // claim, so the reader gets as far as inflating and fails on the bogus frame instead.
+    let file0 = write_container(&[
+        (*b"HEAD", Codec::Zstd, &head),
+        (*b"AGNT", Codec::Zstd, &agnt),
+        (*b"SKIL", Codec::Zstd, &skil),
+        (*b"EVNT", Codec::None, &evnt),
+    ]);
+    assert!(read_axlog_tables(&file0).is_err());
+}
+
+#[test]
 fn extra_sections_preserved() {
     let mut f = from_evtc_bytes(&synthetic_evtc(), meta()).unwrap();
     let view = Section { id: *b"VIEW", data: b"{\"live\":true}".to_vec() };
@@ -140,12 +197,16 @@ fn missing_meta_reads_default() {
     let f = from_evtc_bytes(&synthetic_evtc(), meta()).unwrap();
     let full = write_axlog(&f);
     let c = axlog_format::read_container(&full).unwrap();
-    let secs: Vec<(axlog_format::SectionId, Vec<u8>)> = c
+    // Keep each section's codec: EVNT holds zstd columns, which only read in a codec-0 section.
+    let secs: Vec<(axlog_format::SectionId, Codec, Vec<u8>)> = c
         .ids()
         .filter(|id| id != b"META")
-        .map(|id| (id, c.section(id).unwrap().unwrap()))
+        .map(|id| {
+            let codec = if c.codec(id) == Some(0) { Codec::None } else { Codec::Zstd };
+            (id, codec, c.section(id).unwrap().unwrap())
+        })
         .collect();
-    let refs: Vec<_> = secs.iter().map(|(i, d)| (*i, Codec::Zstd, d.as_slice())).collect();
+    let refs: Vec<_> = secs.iter().map(|(i, k, d)| (*i, *k, d.as_slice())).collect();
     let bytes = write_container(&refs);
     assert_eq!(read_meta(&bytes).unwrap(), Meta::default());
     let back = read_axlog(&bytes).unwrap();
