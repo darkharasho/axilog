@@ -2382,6 +2382,33 @@ class Blocks(TypedDict, total=False):
     minions: MinionsBlock
     focus: FocusBlock
 
+class SpanOut(TypedDict):
+    start_ms: int
+    end_ms: int
+
+class SubgroupSpanOut(TypedDict):
+    subgroup: int
+    start_ms: int
+    end_ms: int
+
+class RoleSpanOut(TypedDict):
+    role: str  # applied, lieutenant, invited, member, commander or unknown
+    start_ms: int
+    end_ms: int
+
+class SquadMemberOut(TypedDict):
+    account: str
+    character: str
+    entity: Optional[int]
+    spans: List[SpanOut]
+    subgroups: List[SubgroupSpanOut]
+    roles: List[RoleSpanOut]  # clipped to spans, except an invited role
+    ready: List[SpanOut]
+
+class SquadBlock(TypedDict):
+    members: List[SquadMemberOut]
+    ready_checks: List[SpanOut]
+
 class _ReportV1Required(TypedDict):
     axilog: AxilogMeta
     encounter: EncounterOutV1
@@ -2394,9 +2421,11 @@ class ReportV1(_ReportV1Required, total=False):
     """axilog's native output format 1.0 container
     (`axilog_schema::v1::ReportV1`), as returned by `parse_file`/
     `parse_bytes` (Task 12). `warnings` is omitted (not `[]`) when there
-    are none."""
+    are none. `squad` is present only for an `.axlog` input with a readable
+    `SQAD` section."""
 
     warnings: List[WarningOut]
+    squad: SquadBlock
 
 # --- module functions -----------------------------------------------------
 

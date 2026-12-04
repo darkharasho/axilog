@@ -1238,6 +1238,47 @@ zero. Encoding it through `SeriesOut` would silently drop that start offset
 and misrepresent every sample's real timestamp, so the track carries its
 own explicit `t_ms` per sample instead.
 
+## `squad` — the roster over the fight (`.axlog` only)
+
+A top-level key, present only when the input is an `.axlog` with a readable `SQAD` section
+(written by a recorder that saw the squad roster). It is **omitted**, not `null`, for every
+other input, and for an `.axlog` whose `SQAD` is damaged or does not decode (the parse still
+succeeds). Output for inputs without it is unchanged.
+
+```json
+"squad": {
+  "members": [{
+    "account": ":Name.1234", "character": "Some Character", "entity": 12,
+    "spans":     [{ "start_ms": 0, "end_ms": 0 }],
+    "subgroups": [{ "subgroup": 2, "start_ms": 0, "end_ms": 0 }],
+    "roles":     [{ "role": "commander", "start_ms": 0, "end_ms": 0 }],
+    "ready":     [{ "start_ms": 0, "end_ms": 0 }]
+  }],
+  "ready_checks": [{ "start_ms": 0, "end_ms": 0 }]
+}
+```
+
+- **Time base:** EVTC absolute ms, the same as `entities[].commander.segments`; subtract
+  `encounter.log_start_ms` for encounter-relative values. An interval still open at the end
+  of the log ends at the log's last event time (the time `encounter.duration_ms` is measured
+  to, plus `log_start_ms`).
+- `spans`: one per stay in the squad; a member who leaves and rejoins has two. `subgroups`
+  and `ready` only cover time inside a span, so there is no row for the gap, and a rejoin has
+  no subgroup until a new subgroup row arrives. `roles` are clipped to `spans` like the rest, so
+  a leave ends the member's role (a commander who leaves stops being commander), with one
+  exception: an invited role (protocol values 3 and 7) can exist outside a span, so a member
+  who was only ever invited has a role and no span. A role otherwise runs until the next role
+  change, a leave, or the end of the log. A leave clears the role, so like subgroup, a rejoin
+  has no role until a new role row arrives.
+- Every interval is clamped to the log's last event time, and an interval that would be empty
+  is dropped.
+- `roles[].role`: `applied`, `lieutenant`, `invited`, `member`, `commander`, or `unknown`.
+- `entity`: the id of the `squad`-role entity whose `account` matches the member's (leading
+  `:` ignored, ASCII case ignored), or `null` for a member who was never in range. A member
+  is named only if the recorder named them.
+- `ready_checks`: squad-wide; start to end of each ready check.
+- `squad` is always kept by `blocks` projection, like `coverage`.
+
 ## 1.x compatibility rules
 
 Enforced by test (`crates/axilog-schema/tests/v1_shape.rs`,

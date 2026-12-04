@@ -1,6 +1,6 @@
-# `.axlog` format reference (v1.1)
+# `.axlog` format reference (v1.2)
 
-This is the contract for `.axlog` 1.1. A writer or reader built from this document alone must
+This is the contract for `.axlog` 1.2. A writer or reader built from this document alone must
 interoperate with `axlog-format`: files it writes must read here, and files written here must
 read there. Design rationale is in `docs/superpowers/specs/2026-12-03-axlog-format-design.md`.
 
@@ -81,6 +81,7 @@ Codec 1 sections and zstd columns (tag 14, below) hold zstd data (RFC 8878):
 | `SKIL` | yes | column table | Skill table. |
 | `EVNT` | yes | column table | Event table. |
 | `RSLT` | no | column table, 1 row | Parse results stored by the writer. |
+| `SQAD` | no | column table | Squad roster and its changes over the fight. |
 
 - A file MUST contain `HEAD`, `AGNT`, `SKIL` and `EVNT`. Readers MUST refuse a file missing
   one, naming it [`Corrupt`].
@@ -95,7 +96,10 @@ Codec 1 sections and zstd columns (tag 14, below) hold zstd data (RFC 8878):
 ### `RSLT`
 
 Parse results the writer stored, so a reader can serve them instead of analysing the fight
-again. A one-row column table, normally stored with codec 1. Columns:
+again. A one-row column table, normally stored with codec 1. `RSLT` is a render of the file
+as it stands when it is computed, so a writer MUST add `SQAD` (and any other section that
+changes the render) before computing and adding `RSLT`; stored results computed earlier are
+served without the `squad` block. Columns:
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -127,6 +131,42 @@ again. A one-row column table, normally stored with codec 1. Columns:
 - `results_version` and the JSON shapes are axilog's (`axilog_api::results::RESULTS_VERSION`),
   so other readers may ignore the section.
 - Readers that do not use `RSLT` skip it like any unknown section.
+
+### `SQAD`
+
+The squad roster over the fight: who was a squad member and how their subgroup, role and
+ready state changed. One row per change. Normally stored with codec 1. A writer MUST add
+`SQAD` before it computes and adds `RSLT`, because `RSLT` is a render of the file as it
+stands. Columns:
+
+| Column | Type | Meaning |
+|---|---|---|
+| `time` | u64 | Change time, EVTC time base (the same milliseconds as `EVNT` rows). |
+| `member` | u16 | Index into `members`, or `0xFFFF` for a squad-wide row. |
+| `kind` | u8 | What changed, from the table below. |
+| `value` | u8 | The new value, per kind. |
+| `members` | blob, UTF-8 JSON | Array of `{"account": string, "character": string, "guid": string or null}` in index order. `guid` is 32 lowercase hex characters, or null when unknown. |
+
+| `kind` | Name | `value` |
+|---|---|---|
+| 1 | join | 0 |
+| 2 | leave | 0 |
+| 3 | subgroup | subgroup, 1-15 |
+| 4 | role | protocol role byte, stored raw |
+| 5 | ready | 0 or 1 |
+| 6 | ready_check | 1 start, 0 end; `member` is `0xFFFF` |
+
+- All five columns are required; a missing one, a wrong tag, or `members` that is not the JSON
+  above (including a `guid` that is not 32 lowercase hex characters or null) makes the section
+  corrupt [`Corrupt`].
+- Every `member` MUST be less than the number of entries in `members`, or `0xFFFF`; readers
+  MUST refuse the section otherwise [`Corrupt`].
+- Readers MUST keep and ignore rows whose `kind` they do not know, and ignore unknown columns.
+- Only squad members appear: `members` holds no name, account or guid of anyone outside the
+  squad.
+- Zero rows with a non-empty `members` is valid.
+- Readers that use `SQAD` MUST treat any error in it as an absent roster, never as an error for
+  the file. Readers that do not use it skip it like any unknown section.
 
 ### `META`
 
@@ -285,6 +325,7 @@ Rendering the four tables back as EVTC (header, agent count and agents, skill co
 ## Versioning
 
 - 1.1 added `RSLT`.
+- 1.2 added `SQAD`; readers that predate it skip it.
 - Adding a section, a column, a column type tag, a `META` key, or a codec for sections that
   readers can skip is a minor version bump. A reader with a lower minor version still reads the
   file, skipping what it does not know.
@@ -308,12 +349,12 @@ Not part of the format; recorded so files from this crate are predictable.
   `write_axlog` writes them back unchanged with that codec. Sections stored with a codec this
   crate does not know are dropped. Unknown columns inside `HEAD`, `AGNT`, `SKIL` and `EVNT`,
   unknown `META` keys and the header's minor version and flags are not kept: a
-  `read_axlog` -> `write_axlog` round trip drops them and writes version 1.1. Only unknown
+  `read_axlog` -> `write_axlog` round trip drops them and writes version 1.2. Only unknown
   sections are carried through.
 - `add_section(axlog, section)` appends one section to an existing file. It copies every
   existing section's stored bytes, codec and checksum unchanged (nothing is recompressed, and
   damage in an existing section stays detectable), compresses the new section per its codec,
-  and writes version 1.1. It returns an error for a reserved or duplicate id, or when the result
+  and writes version 1.2. It returns an error for a reserved or duplicate id, or when the result
   would be refused by the size rules above. `AxlogFile::extra` and `write_axlog` carry
   `RSLT` like any unknown section, so a caller that changes the events must remove it.
 - `read_axlog` and `read_axlog_tables` also read `EVNT` stored as plain columns in a codec-1

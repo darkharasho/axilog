@@ -3005,6 +3005,7 @@ mod tests {
             source_order: axilog_schema::v1::SourceOrder::default(),
             catalogs: axilog_schema::v1::catalogs::Catalogs::default(),
             blocks: axilog_schema::v1::Blocks::default(),
+            squad: None,
             coverage: axilog_schema::v1::envelope::Coverage::new(),
             warnings: vec![],
         }

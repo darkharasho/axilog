@@ -21,7 +21,10 @@ pub mod skill;
 
 pub use agent::{decode_agents, RawAgent};
 pub use anonymize::{anon_account, anon_character, anonymize_raw_evtc, zip_deflate, zip_stored};
-pub use container::{decode_raw, decode_raw_with_meta, inflate_zevtc, input_is_axlog};
+pub use container::{decode_raw, decode_raw_with_meta, inflate_zevtc, input_is_axlog, read_squad};
+pub use axlog_format::{
+    SquadRoster, SquadRow, KIND_JOIN, KIND_LEAVE, KIND_READY, KIND_READY_CHECK, KIND_ROLE, KIND_SUBGROUP, SQUAD_WIDE,
+};
 pub use effect::{EffectEvent, EffectIndex};
 pub use event::{buff_remove, decode_events, iff, result, sc, RawEvent};
 pub use ext_healing::{

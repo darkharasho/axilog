@@ -60,6 +60,27 @@ const EXEMPT: &[(&str, &str)] = &[
 const PVE_ONLY_WIRE_FIELDS: &[&str] =
     &["encounter_name", "trigger_id", "sub_category", "success"];
 
+/// Wire keys of the top-level `squad` block (`v1::squad`). It is emitted only for an `.axlog`
+/// input with a readable `SQAD` section, and the golden is built from a `.zevtc`, so it can
+/// never see them. `crates/axilog-api/tests/squad.rs` proves the block's values; this list
+/// keeps the stubs honest about its shape.
+const SQAD_ONLY_WIRE_FIELDS: &[&str] = &[
+    "squad",
+    "members",
+    "ready_checks",
+    "account",
+    "character",
+    "entity",
+    "spans",
+    "subgroups",
+    "roles",
+    "ready",
+    "start_ms",
+    "end_ms",
+    "subgroup",
+    "role",
+];
+
 /// Wire keys the key-set golden cannot see for the OPPOSITE reason to
 /// [`PVE_ONLY_WIRE_FIELDS`]: they are WvW-only, and the committed WvW
 /// fixture still cannot produce them.
@@ -106,6 +127,7 @@ fn wire_field_names() -> Vec<String> {
         .chain(FOCUS_SKILL_WIRE_FIELDS.iter().map(|s| s.to_string()))
         .chain(BOON_SOURCES_WIRE_FIELDS.iter().map(|s| s.to_string()))
         .chain(AXLOG_ONLY_WIRE_FIELDS.iter().map(|s| s.to_string()))
+        .chain(SQAD_ONLY_WIRE_FIELDS.iter().map(|s| s.to_string()))
         .collect();
     names.sort();
     names.dedup();

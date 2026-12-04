@@ -8,6 +8,7 @@ pub mod entities;
 pub mod envelope;
 pub mod order;
 pub mod series;
+pub mod squad;
 
 use crate::v1::blocks::{
     activity, conditions, damage, defense, focus, minions, self_effects, squad_buffs, support,
@@ -213,6 +214,10 @@ pub struct ReportV1 {
     pub source_order: SourceOrder,
     pub catalogs: Catalogs,
     pub blocks: Blocks,
+    /// The squad roster over the fight; present only when the input is an `.axlog` with a
+    /// readable `SQAD` section. See [`squad`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub squad: Option<squad::SquadBlock>,
     pub coverage: Coverage,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<WarningOut>,
@@ -806,6 +811,7 @@ pub fn build_report_v1(
             self_effects: self_effects_block,
             squad_buffs: squad_buffs_block,
         },
+        squad: None,
         coverage,
         warnings,
     }
@@ -1028,5 +1034,16 @@ mod tests {
             !v1.warnings.iter().any(|w| w.code == "recorded_by_unresolved"),
             "absence of a recorder is not a join failure and must not warn"
         );
+    }
+}
+
+impl ReportV1 {
+    /// Add the `squad` block from `input`'s `SQAD` section, if it is an `.axlog` with a
+    /// readable one. `log_end_ms` is the time of the log's last event (the end of any
+    /// interval still open). Every entry point that renders a report calls this, so they all
+    /// produce the same block.
+    pub fn attach_squad(&mut self, input: &[u8], log_end_ms: u64) {
+        self.squad = axilog_core::evtc::read_squad(input)
+            .map(|r| squad::build_squad(&r, &self.entities, log_end_ms));
     }
 }

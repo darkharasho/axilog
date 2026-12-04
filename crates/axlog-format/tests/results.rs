@@ -125,7 +125,7 @@ fn add_section_keeps_existing_sections_byte_for_byte() {
     let r = sample();
     let out = add_section(&base, &rslt_section(&r)).unwrap();
     let (cb, co) = (read_container(&base).unwrap(), read_container(&out).unwrap());
-    assert_eq!(co.version, (1, 1));
+    assert_eq!(co.version, (1, 2));
     let mut want: Vec<_> = cb.ids().collect();
     want.push(RSLT_ID);
     assert_eq!(co.ids().collect::<Vec<_>>(), want);

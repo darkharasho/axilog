@@ -78,6 +78,17 @@ pub fn input_is_axlog(bytes: &[u8]) -> bool {
     axlog_format::is_axlog(bytes)
 }
 
+/// The `SQAD` roster of an `.axlog` input. `None` for any other input, an `.axlog` without
+/// the section, or one whose section is damaged or does not decode: the roster is an extra
+/// fact, never a reason to fail a parse.
+pub fn read_squad(bytes: &[u8]) -> Option<axlog_format::SquadRoster> {
+    if !axlog_format::is_axlog(bytes) {
+        return None;
+    }
+    let data = axlog_format::read_container(bytes).ok()?.section(axlog_format::SQAD_ID).ok()??;
+    axlog_format::decode_squad(&data).ok()
+}
+
 pub fn decode_raw(bytes: &[u8]) -> Result<RawLog, EvtcError> {
     decode_raw_with_meta(bytes).map(|(raw, _)| raw)
 }
