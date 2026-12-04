@@ -10,6 +10,12 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Convert an arcdps .zevtc/.evtc log to the .axlog format
+    Convert {
+        input: PathBuf,
+        /// Output path (default: the input path with an `.axlog` extension)
+        output: Option<PathBuf>,
+    },
     /// Parse an arcdps .zevtc/.evtc log
     Parse {
         path: PathBuf,
@@ -215,9 +221,40 @@ enum View {
     Rotation,
 }
 
+/// Write `data` to a temp file beside `target`, then rename it into place.
+/// The temp file is removed if anything fails.
+fn write_atomic(target: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    let dir = match target.parent() {
+        Some(d) if !d.as_os_str().is_empty() => d,
+        _ => std::path::Path::new("."),
+    };
+    let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
+    let res = std::fs::write(&tmp, data).and_then(|_| std::fs::rename(&tmp, target));
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
     match cli.cmd {
+        Cmd::Convert { input, output } => {
+            let bytes = std::fs::read(&input)?;
+            if axilog_core::evtc::input_is_axlog(&bytes) {
+                return Err("input is already .axlog".into());
+            }
+            let out_path = output.unwrap_or_else(|| input.with_extension("axlog"));
+            let meta = axlog_format::Meta {
+                producer: Some(format!("axilog-convert {}", env!("CARGO_PKG_VERSION"))),
+                ..Default::default()
+            };
+            let file = axlog_format::from_evtc_bytes(&axilog_core::evtc::inflate_zevtc(&bytes)?, meta)?;
+            let out = axlog_format::write_axlog(&file);
+            write_atomic(&out_path, &out)?;
+            eprintln!("wrote {}", out_path.display());
+        }
         Cmd::Parse { path, format, view, output, replay, missiles, skill_damage, timeseries, rotation, modifiers, all } => {
             // `--all` is folded in HERE, once, rather than at each gate's
             // own read site: every gate below then sees a single already-

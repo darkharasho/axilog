@@ -108,6 +108,7 @@ dependencies = [
  "axilog-ei",
  "axilog-html",
  "axilog-schema",
+ "axlog-format",
  "clap",
  "criterion",
  "serde",

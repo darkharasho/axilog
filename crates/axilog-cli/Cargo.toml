@@ -15,6 +15,7 @@ axilog-schema = { path = "../axilog-schema" }
 axilog-api = { path = "../axilog-api" }
 axilog-ei = { path = "../axilog-ei" }
 axilog-html = { path = "../axilog-html" }
+axlog-format = { path = "../axlog-format" }
 clap.workspace = true
 serde_json.workspace = true
 
