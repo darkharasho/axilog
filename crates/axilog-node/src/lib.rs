@@ -262,6 +262,11 @@ pub fn anonymize_file(in_path: String, out_path: String) -> Result<u32> {
 /// `raw: true` returns each output as a `Buffer` of compact JSON instead
 /// of a JS object -- no JS object is built at all. Key order follows the
 /// Rust structs, so compare parsed values, not bytes, against `parseFile`.
+///
+/// On an `.axlog` path whose `RSLT` matches this build's `RESULTS_VERSION`,
+/// the call's options and the file's name, the stored output is returned
+/// instead of analyzing; it equals a fresh parse except that
+/// `axilog.version` names the axilog that stored it.
 #[napi(object)]
 #[derive(Default, Clone)]
 pub struct ParseCallOptions {
@@ -437,6 +442,32 @@ fn file_name(path: &str) -> Option<String> {
     std::path::Path::new(path).file_name().and_then(|s| s.to_str()).map(str::to_owned)
 }
 
+/// `run_parse` over the file at `path`: read once, and when it is an `.axlog`
+/// whose stored results match this call, serve them instead of analyzing.
+fn run_parse_path(path: &str, req: &Request) -> Result<ParseOutput> {
+    let bytes = std::fs::read(path).map_err(napi_err)?;
+    let name = file_name(path);
+    let serve = axilog_api::results::ServeRequest {
+        opts: opts_to_parse_opts(Some(&req.opts)),
+        outputs: axilog_api::Outputs { native: req.native, ei: req.ei },
+        blocks: req.blocks.as_deref(),
+        raw: req.raw,
+    };
+    match axilog_api::results::stored_hit(&bytes, &serve, name.as_deref()) {
+        Some(hit) => {
+            let payload = |s: axilog_api::results::Stored| match s {
+                axilog_api::results::Stored::Raw(b) => Ok(Payload::Raw(b)),
+                axilog_api::results::Stored::Value(v) => Payload::from_value(v, req.raw),
+            };
+            Ok(ParseOutput {
+                native: hit.native.map(payload).transpose()?,
+                ei: hit.ei.map(payload).transpose()?,
+            })
+        }
+        None => run_parse(&bytes, name.as_deref(), req),
+    }
+}
+
 /// Parses the log at `path` ONCE and returns `{ native?, ei? }` -- see
 /// `ParseCallOptions` for `outputs`, `blocks` and `raw`. With
 /// `outputs: ['native']` and no `blocks` the `native` value equals
@@ -447,8 +478,7 @@ fn file_name(path: &str) -> Option<String> {
 #[napi(ts_return_type = "ParseResult")]
 pub fn parse(path: String, opts: Option<ParseCallOptions>) -> Result<ParseOutput> {
     let req = Request::from_options(opts)?;
-    let bytes = std::fs::read(&path).map_err(napi_err)?;
-    run_parse(&bytes, file_name(&path).as_deref(), &req)
+    run_parse_path(&path, &req)
 }
 
 /// `parse` over an already-read buffer. Like `parseBuffer`, there is no
@@ -493,10 +523,7 @@ impl Task for ParseTask {
     fn compute(&mut self) -> Result<ParseOutput> {
         let req = self.req.as_ref().map_err(napi_err)?;
         match &self.source {
-            Source::Path(path) => {
-                let bytes = std::fs::read(path).map_err(napi_err)?;
-                run_parse(&bytes, file_name(path).as_deref(), req)
-            }
+            Source::Path(path) => run_parse_path(path, req),
             Source::Bytes(bytes) => run_parse(bytes, None, req),
         }
     }

@@ -178,6 +178,11 @@ const { native: slim } = parse('./fight.zevtc', {
 const { native: bytes } = await parseAsync('./fight.zevtc', { raw: true }) // Buffer
 ```
 
+On an `.axlog` path whose `RSLT` matches this build's `RESULTS_VERSION`, the
+call's options and the file's name, the stored output is returned instead of
+analyzing; it equals a fresh parse except that `axilog.version` names the
+axilog that stored it.
+
 | Function | Returns |
 | --- | --- |
 | `parse(path, opts?)` | `{ native?, ei? }` |
