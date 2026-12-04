@@ -75,6 +75,11 @@ export declare function parseBufferAsync(buf: Buffer, opts?: ParseCallOptions | 
  * `raw: true` returns each output as a `Buffer` of compact JSON instead
  * of a JS object -- no JS object is built at all. Key order follows the
  * Rust structs, so compare parsed values, not bytes, against `parseFile`.
+ *
+ * On an `.axlog` path whose `RSLT` matches this build's `RESULTS_VERSION`,
+ * the call's options and the file's name, the stored output is returned
+ * instead of analyzing; it equals a fresh parse except that
+ * `axilog.version` names the axilog that stored it.
  */
 export interface ParseCallOptions {
   replay?: boolean
