@@ -69,7 +69,7 @@ fn build_report_v1_from_bytes(
     want_modifiers: bool,
     generated_from: Option<&str>,
 ) -> PyResult<axilog_schema::v1::ReportV1> {
-    let raw = axilog_core::evtc::decode_raw(bytes).map_err(value_err)?;
+    let (raw, axlog_meta) = axilog_core::evtc::decode_raw_with_meta(bytes).map_err(value_err)?;
     let enc = axilog_core::model::resolve(&raw);
     let metrics = axilog_core::analysis::analyze(&enc, &raw);
     let replay = want_replay.then(|| {
@@ -171,7 +171,7 @@ fn build_report_v1_from_bytes(
     // Gated with the lane it decomposes (see `Passes::cc_taken_events`).
     let cc_taken_events =
         want_timeseries.then(|| axilog_core::analysis::cc::taken_events_for(&enc, &raw));
-    Ok(axilog_schema::v1::build_report_v1(
+    let mut report_v1 = axilog_schema::v1::build_report_v1(
         &enc,
         &metrics,
         &report,
@@ -196,7 +196,9 @@ fn build_report_v1_from_bytes(
             focus: Some(&focus),
             cc_taken_events: cc_taken_events.as_deref(),
         },
-    ))
+    );
+    report_v1.axilog.input_format = axlog_meta.map(|_| "axlog".to_string());
+    Ok(report_v1)
 }
 
 /// `build_report_and_ei_inputs_from_bytes`'s return tuple. Named because it

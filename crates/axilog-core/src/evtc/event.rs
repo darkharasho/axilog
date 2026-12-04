@@ -1085,7 +1085,7 @@ pub mod result {
     pub const BUFF_NOT_CYCLE_DMG_TO_TARGET_ON_STACK_REMOVE: u8 = 18;
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RawEvent {
     pub time: u64,
     pub src_agent: u64,

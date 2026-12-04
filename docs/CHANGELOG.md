@@ -16,7 +16,34 @@ output, all suites passing).
      `## vX.Y.Z — YYYY-MM-DD` before the tag is pushed. -->
 ## Unreleased
 
+### Added
+- **`.axlog` input.** axilog reads `.axlog`, its own columnar combat log
+  format (`crates/axlog-format`, byte-level reference in
+  `docs/AXLOG-FORMAT.md`), anywhere it reads `.zevtc`. The magic bytes decide
+  the format, not the file extension. An `.axlog` decodes to the same events
+  as the `.zevtc` it came from, so the native report and ei-json are
+  byte-identical apart from the field below. Decoding the committed fixture
+  takes about 0.4× as long as decoding the `.zevtc`, and the file is about
+  15% smaller (`docs/BENCHMARKS.md`).
+- **`axilog convert <input> [output]`** writes a `.zevtc`/`.evtc` log as
+  `.axlog`. The conversion is lossless: the EVTC bytes render back exactly,
+  including agent-name junk bytes and any trailing partial event. It refuses
+  to write over its input (a `.zevtc` renamed to `X.axlog`, or an output path
+  naming the input).
+- **`axilog.input_format`** in the native report: `"axlog"` when the input
+  was an `.axlog`, absent for `.zevtc`/`.evtc`. Additive.
+- **`axlog_format::write_axlog` returns `Result<Vec<u8>, FormatError>`**, as
+  do `write_container`, `ColumnWriter::finish` and the table encoders. A
+  writer reports a reserved or duplicate extra section id, a zstd failure or
+  output its own reader would refuse as `FormatError::Write` instead of
+  panicking, so axidps can report a failed `.axlog` and still write the
+  `.zevtc`. Data that compresses past the format's 64:1 inflation budget is
+  written uncompressed instead of failing.
+
 ### Changed
+- **`axilog_core::evtc::EvtcError` has a new variant, `Axlog(String)`**, for
+  an invalid `.axlog` input. `EvtcError` is not `#[non_exhaustive]`, so code
+  outside the workspace that matches it exhaustively needs a new arm.
 - **`generation::run_sim` is public.** Callers outside the crate can now run
   Regeneration through `HealingLogic`, as `simulate_boon_generation_ms`
   does; `run_segments` always uses the queue logic. Additive: no output

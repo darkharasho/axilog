@@ -55,6 +55,38 @@ fn bench_pipeline(c: &mut Criterion, group_name: &str, bytes: &[u8], sample_size
         });
     });
 
+    // The same log as `.axlog`, built once outside the timed loop, so the
+    // two decode arms compare formats on identical content in one run.
+    let evtc = axilog_core::evtc::inflate_zevtc(bytes).expect("inflate_zevtc");
+    let axlog = axlog_format::write_axlog(
+        &axlog_format::from_evtc_bytes(&evtc, axlog_format::Meta::default())
+            .expect("from_evtc_bytes"),
+    )
+    .expect("write_axlog");
+    eprintln!(
+        "{group_name}: .zevtc {} bytes, .axlog {} bytes",
+        bytes.len(),
+        axlog.len()
+    );
+
+    group.bench_function("decode_raw (.axlog)", |b| {
+        b.iter(|| {
+            let raw = axilog_core::evtc::decode_raw(black_box(&axlog)).expect("decode_raw .axlog");
+            black_box(raw)
+        });
+    });
+
+    // Encode cost: what a writer (axidps, `axilog convert`) pays per fight, from the parsed
+    // EVTC to `.axlog` bytes. Parsing the EVTC is outside the timed loop.
+    let parsed = axlog_format::from_evtc_bytes(&evtc, axlog_format::Meta::default())
+        .expect("from_evtc_bytes");
+    group.bench_function("write_axlog", |b| {
+        b.iter(|| {
+            let out = axlog_format::write_axlog(black_box(&parsed)).expect("write_axlog");
+            black_box(out)
+        });
+    });
+
     let raw = axilog_core::evtc::decode_raw(bytes).expect("decode_raw");
 
     group.bench_function("model::resolve", |b| {

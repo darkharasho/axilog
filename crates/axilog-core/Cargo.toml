@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+axlog-format = { path = "../axlog-format" }
 thiserror.workspace = true
 flate2.workspace = true
 

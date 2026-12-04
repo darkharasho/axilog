@@ -85,6 +85,11 @@ const FOCUS_SKILL_WIRE_FIELDS: &[&str] =
 /// container; this list keeps the stubs honest about its shape.
 const BOON_SOURCES_WIRE_FIELDS: &[&str] = &["sources", "by_skill", "other_ms"];
 
+/// `axilog.input_format`: emitted only for `.axlog` input, and the golden is
+/// built from a `.zevtc`, so it can never see it. Exercised by
+/// `crates/axilog-api/tests/axlog_equivalence.rs`.
+const AXLOG_ONLY_WIRE_FIELDS: &[&str] = &["input_format"];
+
 /// Every distinct leaf field name the 1.0 container can emit, from the
 /// committed key-set golden plus [`PVE_ONLY_WIRE_FIELDS`],
 /// [`FOCUS_SKILL_WIRE_FIELDS`] and [`BOON_SOURCES_WIRE_FIELDS`].
@@ -100,6 +105,7 @@ fn wire_field_names() -> Vec<String> {
         .chain(PVE_ONLY_WIRE_FIELDS.iter().map(|s| s.to_string()))
         .chain(FOCUS_SKILL_WIRE_FIELDS.iter().map(|s| s.to_string()))
         .chain(BOON_SOURCES_WIRE_FIELDS.iter().map(|s| s.to_string()))
+        .chain(AXLOG_ONLY_WIRE_FIELDS.iter().map(|s| s.to_string()))
         .collect();
     names.sort();
     names.dedup();

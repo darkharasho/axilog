@@ -900,6 +900,8 @@ class AxilogMeta(_AxilogMetaRequired, total=False):
     offer)."""
 
     generated_from: str
+    #: ``"axlog"`` for `.axlog` input; omitted for `.evtc`/`.zevtc`.
+    input_format: str
 
 class _MarkerAssignmentOutV1Required(TypedDict):
     agent_addr: int

@@ -757,6 +757,7 @@ pub fn build_report_v1(
             schema: "1.0",
             version: axilog_version.to_string(),
             generated_from: generated_from.map(|s| s.to_string()),
+            input_format: None,
         },
         encounter: EncounterOut {
             kind: legacy.encounter.kind.clone(),

@@ -86,8 +86,10 @@ jobs:
           # two env vars is faster, has no extra moving parts, and is exactly
           # as reliable for "produce an aarch64 ELF binary that links
           # successfully" as long as the crate has no aarch64-specific native
-          # deps (axilog-cli doesn't: it's pure Rust + the workspace's other
-          # pure-Rust crates).
+          # deps. axilog-cli is no longer pure Rust: axlog-format's zstd
+          # dependency builds zstd-sys from C, so this leg needs the aarch64
+          # C cross-compiler as well as the linker (gcc-aarch64-linux-gnu
+          # provides both).
           - os: ubuntu-latest
             target: aarch64-unknown-linux-gnu
           - os: windows-latest

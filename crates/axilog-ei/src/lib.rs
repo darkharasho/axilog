@@ -2987,6 +2987,7 @@ mod tests {
                 schema: "1.0",
                 version: String::new(),
                 generated_from: None,
+                input_format: None,
             },
             encounter: axilog_schema::v1::EncounterOut { log_start_ms: 0, encounter_name: None, trigger_id: None, sub_category: None, success: None,
                 kind: String::new(),

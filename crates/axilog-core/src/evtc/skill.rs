@@ -1,9 +1,14 @@
 use super::{EvtcError, SKILL_SIZE};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RawSkill {
     pub id: u32,
     pub name: String,
+}
+
+/// Skill name bytes as text, shared by the EVTC and `.axlog` paths.
+pub(crate) fn skill_name_string(b: &[u8]) -> String {
+    String::from_utf8_lossy(b).trim_end_matches('\0').to_string()
 }
 
 pub fn decode_skills(buf: &[u8], count: usize) -> Result<Vec<RawSkill>, EvtcError> {
@@ -19,9 +24,7 @@ pub fn decode_skills(buf: &[u8], count: usize) -> Result<Vec<RawSkill>, EvtcErro
     for i in 0..count {
         let s = &buf[i * SKILL_SIZE..(i + 1) * SKILL_SIZE];
         let id = u32::from_le_bytes(s[0..4].try_into().unwrap());
-        let name = String::from_utf8_lossy(&s[4..SKILL_SIZE])
-            .trim_end_matches('\0')
-            .to_string();
+        let name = skill_name_string(&s[4..SKILL_SIZE]);
         out.push(RawSkill { id, name });
     }
     Ok(out)

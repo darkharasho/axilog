@@ -54,6 +54,10 @@ inside `blocks` is empty or absent.
 - `generated_from` is the input log's file **name**, never a path — paths
   are environment-specific and often carry a username, which the project's
   PII policy scrubs.
+- `input_format` (optional, additive in 1.x) is `"axlog"` when the input was
+  an `.axlog` file, and absent for `.evtc`/`.zevtc` (whose output is
+  unchanged). It is the only difference between the report of an `.axlog` and
+  the report of the log it was converted from.
 
 ### `encounter` — real example (trimmed)
 

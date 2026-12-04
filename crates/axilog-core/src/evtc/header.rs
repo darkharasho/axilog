@@ -1,6 +1,6 @@
 use super::{EvtcError, HEADER_SIZE};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RawHeader { pub build: String, pub revision: u8, pub boss_id: u16 }
 
 impl RawHeader {
@@ -62,12 +62,17 @@ pub fn is_post_buff_rework(build: &str) -> bool {
     build >= "20260501"
 }
 
+/// The 8 build bytes as text, shared by the EVTC and `.axlog` paths.
+pub(crate) fn build_string(b: &[u8]) -> String {
+    String::from_utf8_lossy(b).trim_end_matches('\0').to_string()
+}
+
 pub fn decode_header(buf: &[u8]) -> Result<RawHeader, EvtcError> {
     if buf.len() < HEADER_SIZE {
         return Err(EvtcError::Truncated { need: HEADER_SIZE, at: 0, have: buf.len() });
     }
     if &buf[0..4] != b"EVTC" { return Err(EvtcError::BadMagic); }
-    let build = String::from_utf8_lossy(&buf[4..12]).trim_end_matches('\0').to_string();
+    let build = build_string(&buf[4..12]);
     let revision = buf[12];
     let boss_id = u16::from_le_bytes([buf[13], buf[14]]);
     Ok(RawHeader { build, revision, boss_id })

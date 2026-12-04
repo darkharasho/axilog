@@ -901,6 +901,8 @@ export interface AxilogMeta {
   version: string
   /** The input log's file NAME, never a full path. Omitted when unknown (e.g. `parseBuffer`, which has no file name to offer). */
   generated_from?: string
+  /** The input container: `"axlog"` for `.axlog` input, omitted for `.evtc`/`.zevtc`. */
+  input_format?: string
 }
 
 /**
