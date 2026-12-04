@@ -51,6 +51,10 @@ pub fn encode_meta(m: &Meta) -> Vec<u8> {
 }
 
 pub fn decode_meta(b: &[u8]) -> Result<Meta, FormatError> {
+    // serde would also read a struct from a JSON array; the format says object.
+    if b.iter().find(|c| !c.is_ascii_whitespace()) != Some(&b'{') {
+        return Err(FormatError::Corrupt("meta: not a JSON object".into()));
+    }
     serde_json::from_slice(b).map_err(|e| FormatError::Corrupt(format!("meta: {e}")))
 }
 
@@ -94,5 +98,29 @@ mod tests {
     #[test]
     fn meta_bad_json_is_corrupt() {
         assert!(matches!(decode_meta(b"nope"), Err(FormatError::Corrupt(_))));
+    }
+
+    #[test]
+    fn meta_types_are_enforced() {
+        // The documented JSON types: a known key of the wrong type, out of range, or
+        // repeated makes META corrupt; null reads as absent.
+        for bad in [
+            &br#"{"pov_instid":70000}"#[..],
+            br#"{"pov_instid":-1}"#,
+            br#"{"map_id":1.5}"#,
+            br#"{"map_id":"1155"}"#,
+            br#"{"fight_name":1}"#,
+            br#"{"fight_name":"a","fight_name":"b"}"#,
+            br#"[]"#,
+            br#" ["x"]"#,
+            br#""x""#,
+            br#"null"#,
+        ] {
+            let r = decode_meta(bad);
+            assert!(matches!(r, Err(FormatError::Corrupt(_))), "{}: {r:?}", String::from_utf8_lossy(bad));
+        }
+        assert_eq!(decode_meta(br#"{"map_id":null}"#).unwrap(), Meta::default());
+        let m = decode_meta(br#"{"start_unix_ms":18446744073709551615,"pov_instid":65535}"#).unwrap();
+        assert_eq!((m.start_unix_ms, m.pov_instid), (Some(u64::MAX), Some(u16::MAX)));
     }
 }

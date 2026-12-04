@@ -641,4 +641,13 @@ mod tests {
         let w = ColumnWriter::new(u32::MAX as usize + 1);
         assert!(matches!(w.finish(), Err(FormatError::Write(_))));
     }
+
+    #[test]
+    fn zstd_column_of_concatenated_frames_reads() {
+        let mut frames = zstd::bulk::compress(&[1u8; 10], 3).unwrap();
+        frames.extend_from_slice(&zstd::bulk::compress(&[2u8; 6], 1).unwrap());
+        let t = one_col(16, TAG_ZSTD, &zcol(TAG_U8, 16, &frames));
+        let got = ColumnReader::parse(&t).unwrap().scalars::<u8>("z").unwrap();
+        assert_eq!(got, [vec![1u8; 10], vec![2u8; 6]].concat());
+    }
 }

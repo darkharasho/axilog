@@ -504,4 +504,16 @@ mod tests {
         let c = read_container(&f).unwrap();
         assert_eq!(c.section(*b"META").unwrap().unwrap(), b"hello meta");
     }
+
+    #[test]
+    fn concatenated_zstd_frames_read() {
+        let (a, b) = (vec![1u8; 3000], vec![2u8; 5000]);
+        let mut stored = zstd::bulk::compress(&a, 3).unwrap();
+        stored.extend_from_slice(&zstd::bulk::compress(&b, 19).unwrap());
+        let mut f = raw_file(&[(*b"AAAA", 1, 0, stored.len() as u64, 8000)], &stored);
+        let crc = crc32c::crc32c(&stored).to_le_bytes();
+        patch(&mut f, HEADER_LEN + 29, &crc);
+        let got = read_container(&f).unwrap().section(*b"AAAA").unwrap().unwrap();
+        assert_eq!(got, [a, b].concat());
+    }
 }
