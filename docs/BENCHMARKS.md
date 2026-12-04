@@ -1378,7 +1378,7 @@ so its matched-surface numbers still carried the uncurated 624-agent
   axibridge spawns the CLI once per uploaded log. axilog's fixed cost is
   ~0, which is most of the small-log gap.
 
-Harness: `/var/tmp/mstephens/axilog-bench/run-ei-compare.sh <log> <tag>`
+Harness: `/var/tmp/$USER/axilog-bench/run-ei-compare.sh <log> <tag>`
 (not committed — it hardcodes local paths). Real-log figures are counts and
 timings only; the log itself stays gitignored.
 

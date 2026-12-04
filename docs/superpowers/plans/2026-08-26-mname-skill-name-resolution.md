@@ -23,7 +23,7 @@ Tasks 1 and 2 here.
 
 ## Global Constraints
 
-- Repository: `/var/home/mstephens/Documents/GitHub/axilog`, branch `main`.
+- Repository: `axilog`, branch `main`.
   This is NOT the axibridge repo. Do not edit anything under
   `../axibridge/`.
 - **AxiBridge needs no code change.** `computeHealEffectivenessData.ts`'s
@@ -141,7 +141,7 @@ Add to the `mod tests` block at the bottom of
 - [ ] **Step 2: Run the tests to verify they fail**
 
 ```bash
-cd /var/home/mstephens/Documents/GitHub/axilog
+cd axilog
 cargo test -p axilog-schema finish_names_a_referenced_id 2>&1 | tail -20
 ```
 
@@ -586,7 +586,7 @@ if __name__ == "__main__":
 - [ ] **Step 2: Run the generator**
 
 ```bash
-cd /var/home/mstephens/Documents/GitHub/axilog
+cd axilog
 python3 scripts/gen_skill_name_override_catalog.py /var/tmp/gw2ei
 ```
 
@@ -1461,7 +1461,7 @@ Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>"
 - [ ] **Step 1: Run the whole workspace suite**
 
 ```bash
-cd /var/home/mstephens/Documents/GitHub/axilog
+cd axilog
 cargo test --workspace 2>&1 | tail -60
 ```
 Expected: PASS. Any golden that fails on a COUNT (skill map / buff map sizes)

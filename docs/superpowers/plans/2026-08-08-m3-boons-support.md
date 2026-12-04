@@ -13,7 +13,7 @@ uptime/generation rollups) + `analysis/support.rs`. Schema/EI adapter extensions
 - Existing golden parity must stay EXACT after every task: duration 49285, squad damage 2,138,414,
   CC 34/50460, stunbreak 20/16907. `cargo test --workspace` after each task (uses the committed
   anon fixture; local raw at `fixtures/local/wvw-small.zevtc` optional).
-- EI reference (READ-ONLY): `/var/home/mstephens/Documents/GitHub/axibridge/test-fixtures/boon/20260117-181030.json`
+- EI reference (READ-ONLY): `../axibridge/test-fixtures/boon/20260117-181030.json`
   — per-player `buffUptimes` (buffData[0].uptime/.presence, generated per source),
   `support[0]` (condiCleanse 801 squad / condiCleanseSelf 97 / boonStrips 437 / resurrects 6),
   `buffMap`. Extract needed values into `fixtures/wvw-small.ei.json`; join players by the

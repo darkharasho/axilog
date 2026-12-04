@@ -10,7 +10,7 @@ vs EI, native schema + ei-json where cheap.
 - Autonomous per docs/ROADMAP.md. arcdps README hand-count for any new field (none expected —
   this is aggregation over already-decoded strike/condi events); GW2EI source is the arbiter for
   EI's totalDamageDist/damage1S SHAPE (array layouts, indexing, cumulative-vs-instant).
-- Calibration: committed fixture's source EI JSON (`/var/home/mstephens/Documents/GitHub/axibridge/test-fixtures/boon/20260117-181030.json`, READ-only, anon) → extend `fixtures/wvw-small.ei.json`. Per-skill totals within 0.5% (exact preferred); per-second final cumulative == damage_total EXACT; sum(per-skill) == damage_total EXACT.
+- Calibration: committed fixture's source EI JSON (`../axibridge/test-fixtures/boon/20260117-181030.json`, READ-only, anon) → extend `fixtures/wvw-small.ei.json`. Per-skill totals within 0.5% (exact preferred); per-second final cumulative == damage_total EXACT; sum(per-skill) == damage_total EXACT.
 - ALL existing calibration exact (336 tests); node/python/JS green on schema ripple; warning-free;
   no PII; determinism. Measure per-second JSON size on the committed fixture; if native output
   grows >~30%, gate the per-second block behind `--timeseries` (decide in Task 2 with numbers).

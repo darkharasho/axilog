@@ -16,9 +16,9 @@ analytics; the polish batch (combat-participant enemy counts, replay minors, u32
 - Fixtures: committed `fixtures/wvw-small.anon.zevtc` + `fixtures/wvw-small.ei.json`; local-only
   `fixtures/local/wvw-postrework.{zevtc,ei.json}` (PII — nothing derived from them enters
   committed files); the user's Red Desert log at
-  `/home/mstephens/Downloads/20260701-180601/20260701-174927.zevtc` may be READ for sanity
+  `~/Downloads/20260701-180601/20260701-174927.zevtc` may be READ for sanity
   checks only. Probe whether the committed fixture's source EI JSON
-  (`/var/home/mstephens/Documents/GitHub/axibridge/test-fixtures/boon/20260117-181030.json`,
+  (`../axibridge/test-fixtures/boon/20260117-181030.json`,
   READ-ONLY) carries extHealingStats — if yes, committed calibration; else local-only tests.
 - ALL existing calibration stays exact: `cargo test --workspace` (233) after each task; node
   (7) + python (10) suites when their crates are touched.

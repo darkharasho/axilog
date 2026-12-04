@@ -13,7 +13,7 @@ divergence into hard-EXACT calibration.
   file+lines per group; a completeness check against the source listing belongs in the report
   (machine-diff like M15's icons). NEVER WebFetch the arcdps README.
 - Calibration bars: post-era local (AXILOG_LOCAL_FIXTURES route, fixtures in
-  /var/home/mstephens/Documents/GitHub/axilog/fixtures/local) — catalog-affected fields EXACT
+  fixtures/local) — catalog-affected fields EXACT
   for every joined account (they currently diverge on ~2/3 incoming, 2/44 outgoing — those
   accounts are the proof); committed pre-era fixture BYTE-IDENTICAL across every output format
   (zero fourth-bucket hits were observed there — assert it stays that way); all existing

@@ -109,7 +109,7 @@ reader rewrite, the owner's, not ours. This is where the program now sits.**
 - **Never read `fixtures/local/`** — real logs with real account names.
 - Scope tests: `cargo test -p <crate> -q`. Full workspace is 1,073 tests.
 - Python SDK: there is no repo venv. Use
-  `VIRTUAL_ENV=/var/tmp/mstephens/axilog-py-venv /var/tmp/mstephens/axilog-py-venv/bin/maturin develop --release`
+  `VIRTUAL_ENV=/var/tmp/$USER/axilog-py-venv /var/tmp/$USER/axilog-py-venv/bin/maturin develop --release`
   from `crates/axilog-py`, then that venv's `python -m unittest discover -s tests`.
   Any `.venv/bin/...` path in the plan docs is stale.
 - Commits must be signed: prefix with

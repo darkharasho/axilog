@@ -11,7 +11,7 @@ the native schema, and an animated Replay tab in the HTML report.
   (NEVER WebFetch it); cross-check GW2EI source (/tmp/gw2ei clone or GitHub raw —
   MovementEvent/AbstractMovementEvent + CombatEventFactory position handling; positions are
   packed floats in dst_agent/value fields — the EI ctor is the arbiter).
-- Golden reference (READ-ONLY): `/var/home/mstephens/Documents/GitHub/axibridge/test-fixtures/boon/20260117-181030.json`
+- Golden reference (READ-ONLY): `../axibridge/test-fixtures/boon/20260117-181030.json`
   players[].combatReplayData {positions, orientations, down, dead, dc; start/end},
   top-level combatReplayMetaData {inchToPixel 0.009, pollingRate 300, sizes}. Extract only what
   tests need into `fixtures/wvw-small.ei.json` (stay lean — a FEW players' full tracks, all

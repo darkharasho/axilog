@@ -16,7 +16,7 @@ plus a new small anonymizer used to produce a committed fixture.
   `cargo test --workspace` after each task; the local fixture `fixtures/local/wvw-small.zevtc`
   is present on this machine.
 - EI golden reference (per-player values incl. professions and CC): the anonymized dps.report EI
-  JSON at `/var/home/mstephens/Documents/GitHub/axibridge/test-fixtures/boon/20260117-181030.json`
+  JSON at `../axibridge/test-fixtures/boon/20260117-181030.json`
   (READ-ONLY; never copy it wholesale into this repo — extract only what a test needs into
   `fixtures/wvw-small.ei.json`).
 - CC ground truth (squad sums from that EI JSON): appliedCrowdControl=34,
