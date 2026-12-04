@@ -14,7 +14,7 @@ use std::borrow::Cow;
 use std::io::{Read, Seek, SeekFrom};
 
 pub const MAGIC: [u8; 8] = *b"AXLOG\0\r\n";
-pub const VERSION: (u16, u16) = (1, 0);
+pub const VERSION: (u16, u16) = (1, 1);
 
 pub type SectionId = [u8; 4];
 
@@ -70,39 +70,63 @@ pub fn is_axlog(bytes: &[u8]) -> bool {
     bytes.starts_with(&MAGIC)
 }
 
-/// Write a container. Fails only if zstd fails or there are more than `u32::MAX` sections.
-pub fn write_container(sections: &[(SectionId, Codec, &[u8])]) -> Result<Vec<u8>, FormatError> {
-    let count = u32::try_from(sections.len())
-        .map_err(|_| FormatError::Write(format!("{} sections", sections.len())))?;
-    let stored: Vec<Cow<'_, [u8]>> = sections
-        .iter()
-        .map(|(id, codec, data)| match codec {
-            Codec::None => Ok(Cow::Borrowed(*data)),
-            Codec::Zstd => zstd::bulk::compress(data, ZSTD_LEVEL).map(Cow::Owned).map_err(|e| {
-                FormatError::Write(format!("section {}: zstd: {e}", name(*id)))
-            }),
-        })
-        .collect::<Result<_, _>>()?;
+/// One directory entry's worth of already-stored bytes, for [`write_raw`].
+pub(crate) struct RawEntry<'a> {
+    pub id: SectionId,
+    /// The codec byte as stored (kept verbatim, so a codec this version does not know survives).
+    pub codec: u8,
+    pub raw_len: u64,
+    pub stored: Cow<'a, [u8]>,
+    /// The crc32c of `stored`. A copied section keeps the one it had, so a rewrite never
+    /// turns a corrupt section into one that looks sound.
+    pub crc: u32,
+}
+
+/// Write a container from entries whose stored bytes are final.
+pub(crate) fn write_raw(entries: &[RawEntry<'_>]) -> Result<Vec<u8>, FormatError> {
+    let count = u32::try_from(entries.len())
+        .map_err(|_| FormatError::Write(format!("{} sections", entries.len())))?;
     let mut out = Vec::new();
     out.extend_from_slice(&MAGIC);
     out.extend_from_slice(&VERSION.0.to_le_bytes());
     out.extend_from_slice(&VERSION.1.to_le_bytes());
     out.extend_from_slice(&0u32.to_le_bytes());
     out.extend_from_slice(&count.to_le_bytes());
-    let mut offset = (HEADER_LEN + ENTRY_LEN * sections.len()) as u64;
-    for ((id, codec, data), s) in sections.iter().zip(&stored) {
-        out.extend_from_slice(id);
-        out.push(*codec as u8);
+    let mut offset = (HEADER_LEN + ENTRY_LEN * entries.len()) as u64;
+    for e in entries {
+        out.extend_from_slice(&e.id);
+        out.push(e.codec);
         out.extend_from_slice(&offset.to_le_bytes());
-        out.extend_from_slice(&(s.len() as u64).to_le_bytes());
-        out.extend_from_slice(&(data.len() as u64).to_le_bytes());
-        out.extend_from_slice(&crc32c::crc32c(s).to_le_bytes());
-        offset += s.len() as u64;
+        out.extend_from_slice(&(e.stored.len() as u64).to_le_bytes());
+        out.extend_from_slice(&e.raw_len.to_le_bytes());
+        out.extend_from_slice(&e.crc.to_le_bytes());
+        offset += e.stored.len() as u64;
     }
-    for s in &stored {
-        out.extend_from_slice(s);
+    for e in entries {
+        out.extend_from_slice(&e.stored);
     }
     Ok(out)
+}
+
+/// Store one section's data per its codec.
+pub(crate) fn store_section<'a>(id: SectionId, codec: Codec, data: &'a [u8]) -> Result<RawEntry<'a>, FormatError> {
+    let stored = match codec {
+        Codec::None => Cow::Borrowed(data),
+        Codec::Zstd => zstd::bulk::compress(data, ZSTD_LEVEL)
+            .map(Cow::Owned)
+            .map_err(|e| FormatError::Write(format!("section {}: zstd: {e}", name(id))))?,
+    };
+    let crc = crc32c::crc32c(&stored);
+    Ok(RawEntry { id, codec: codec as u8, raw_len: data.len() as u64, stored, crc })
+}
+
+/// Write a container. Fails only if zstd fails or there are more than `u32::MAX` sections.
+pub fn write_container(sections: &[(SectionId, Codec, &[u8])]) -> Result<Vec<u8>, FormatError> {
+    let entries: Vec<RawEntry<'_>> = sections
+        .iter()
+        .map(|(id, codec, data)| store_section(*id, *codec, data))
+        .collect::<Result<_, _>>()?;
+    write_raw(&entries)
 }
 
 fn u16_at(b: &[u8], at: usize) -> Option<u16> {
@@ -311,6 +335,20 @@ impl<'a> Container<'a> {
         self.entries.iter().map(|e| e.id)
     }
 
+    /// Every section as stored: no crc check, no decompression. For copying into a new file.
+    pub(crate) fn raw_entries(&self) -> Result<Vec<RawEntry<'a>>, FormatError> {
+        self.entries
+            .iter()
+            .map(|e| {
+                let stored = self
+                    .bytes
+                    .get(e.offset..e.offset + e.stored_len)
+                    .ok_or_else(|| truncated(&format!("section {}", name(e.id))))?;
+                Ok(RawEntry { id: e.id, codec: e.codec, raw_len: e.raw_len, stored: Cow::Borrowed(stored), crc: e.crc })
+            })
+            .collect()
+    }
+
     /// The codec a section is stored with (0 = none, 1 = zstd), or `None` if absent.
     pub fn codec(&self, id: SectionId) -> Option<u8> {
         self.entries.iter().find(|e| e.id == id).map(|e| e.codec)
@@ -357,7 +395,7 @@ mod tests {
         let big: Vec<u8> = (0..5000u32).flat_map(|i| (i % 7).to_le_bytes()).collect();
         let f = sample();
         let c = read_container(&f).unwrap();
-        assert_eq!(c.version, (1, 0));
+        assert_eq!(c.version, (1, 1));
         assert_eq!(c.section(*b"META").unwrap().unwrap(), b"hello meta");
         assert_eq!(c.section(*b"EVNT").unwrap().unwrap(), big);
         assert_eq!(c.section(*b"NOPE").unwrap(), None);

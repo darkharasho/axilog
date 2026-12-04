@@ -299,6 +299,11 @@ impl<'a> ColumnReader<'a> {
         self.zstd_raw_total
     }
 
+    /// True if a column called `name` exists, whatever its type.
+    pub fn has(&self, name: &str) -> bool {
+        self.cols.iter().any(|(n, _, _)| *n == name)
+    }
+
     pub fn rows(&self) -> usize {
         self.rows
     }

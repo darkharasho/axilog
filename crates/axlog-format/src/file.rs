@@ -1,7 +1,10 @@
 //! The public `.axlog` file API: whole-file read and write, and EVTC conversion.
 
 use crate::columns::ColumnReader;
-use crate::container::{read_container, read_section_from, write_container, Codec, Container, Section, SectionId};
+use crate::container::{
+    read_container, read_section_from, store_section, write_container, write_raw, Codec, Container, Section,
+    SectionId,
+};
 use crate::error::FormatError;
 use crate::evtc::{parse_evtc, render_evtc, Evtc, EvtcAgent, EvtcHeader, EvtcSkill};
 use crate::meta::{decode_meta, encode_meta, Meta, META_ID};
@@ -24,7 +27,8 @@ pub struct AxlogFile {
     pub meta: Meta,
     pub evtc: Evtc,
     /// Sections this crate version does not model (`VIEW`, fact sections, ...),
-    /// kept in file order and written back unchanged.
+    /// kept in file order and written back unchanged. A caller that changes `evtc` must
+    /// remove `RSLT` from `extra`.
     pub extra: Vec<Section>,
 }
 
@@ -46,6 +50,9 @@ pub fn to_evtc_bytes(f: &AxlogFile) -> Vec<u8> {
 /// 1 MiB: only possible when the data compresses more than 64:1, such as a long run of
 /// identical events), the file is written uncompressed instead: every section codec 0 and
 /// `EVNT` as plain columns, which always fits.
+///
+/// A caller that changes `evtc` must remove `RSLT` from `extra`: stored results describe the
+/// events they were made from.
 ///
 /// # Errors
 /// [`FormatError::Write`] if an `extra` section uses one of the five reserved ids, two `extra`
@@ -82,6 +89,29 @@ pub fn write_axlog(f: &AxlogFile) -> Result<Vec<u8>, FormatError> {
             "output would not read back, compressed ({first}) or not ({e})"
         ))
     })?;
+    Ok(out)
+}
+
+/// Append `s` to an existing `.axlog` file, copying every section it already has byte for byte
+/// (stored bytes, codec and crc unchanged, no recompression) and writing format version 1.1.
+///
+/// # Errors
+/// [`FormatError::Write`] if `s.id` is reserved or already present, or the result would be
+/// refused by the reader's size rules (the same check [`write_axlog`] applies). Any error
+/// reading `axlog` is returned as is.
+pub fn add_section(axlog: &[u8], s: &Section) -> Result<Vec<u8>, FormatError> {
+    let name = String::from_utf8_lossy(&s.id).into_owned();
+    if RESERVED.contains(&s.id) {
+        return Err(FormatError::Write(format!("section id {name} is reserved")));
+    }
+    let c = read_container(axlog)?;
+    if c.ids().any(|id| id == s.id) {
+        return Err(FormatError::Write(format!("duplicate section id {name}")));
+    }
+    let mut entries = c.raw_entries()?;
+    entries.push(store_section(s.id, s.codec, &s.data)?);
+    let out = write_raw(&entries)?;
+    fits(&out).map_err(|e| FormatError::Write(format!("output would not read back: {e}")))?;
     Ok(out)
 }
 
@@ -197,7 +227,7 @@ fn read_tables(c: &Container<'_>) -> Result<AxlogTables, FormatError> {
 /// Decode a whole `.axlog` file. Unknown sections are kept in [`AxlogFile::extra`] with their
 /// codec, except sections stored with a codec this version does not know, which are dropped.
 /// Unknown columns inside the known tables are not kept, so a `read_axlog` -> [`write_axlog`]
-/// round trip drops them and writes version 1.0.
+/// round trip drops them and writes version 1.1.
 pub fn read_axlog(bytes: &[u8]) -> Result<AxlogFile, FormatError> {
     let c = read_container(bytes)?;
     let t = read_tables(&c)?;

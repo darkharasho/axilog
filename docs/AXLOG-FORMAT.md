@@ -1,6 +1,6 @@
-# `.axlog` format reference (v1.0)
+# `.axlog` format reference (v1.1)
 
-This is the contract for `.axlog` 1.0. A writer or reader built from this document alone must
+This is the contract for `.axlog` 1.1. Writers of this version MUST write major 1 and minor 1. A writer or reader built from this document alone must
 interoperate with `axlog-format`: files it writes must read here, and files written here must
 read there. Design rationale is in `docs/superpowers/specs/2026-12-03-axlog-format-design.md`.
 
@@ -80,6 +80,7 @@ Codec 1 sections and zstd columns (tag 14, below) hold zstd data (RFC 8878):
 | `AGNT` | yes | column table | Agent table. |
 | `SKIL` | yes | column table | Skill table. |
 | `EVNT` | yes | column table | Event table. |
+| `RSLT` | no | column table, 1 row | Parse results stored by the writer. |
 
 - A file MUST contain `HEAD`, `AGNT`, `SKIL` and `EVNT`. Readers MUST refuse a file missing
   one, naming it [`Corrupt`].
@@ -90,6 +91,36 @@ Codec 1 sections and zstd columns (tag 14, below) hold zstd data (RFC 8878):
   section above.
 - `axlog-format` writes `META`, `HEAD`, `AGNT`, `SKIL` and `EVNT` in that order, then any
   other sections. Readers MUST NOT depend on section order.
+
+### `RSLT`
+
+Parse results the writer stored, so a reader can serve them instead of analysing the fight
+again. A one-row column table, normally stored with codec 1. Columns:
+
+| Column | Type | Meaning |
+|---|---|---|
+| `results_version` | u32 | Version of the results and of the JSON shapes in `native` and `ei`. |
+| `options` | u8 | The resolved render flags, as the bits below. Bits 6 and 7 MUST be zero. |
+| `generated_from` | blob, UTF-8 | The file name the results were generated from. |
+| `native` | blob, optional | The native JSON document. Absent: that output is not held. |
+| `ei` | blob, optional | The EI JSON document. Absent: that output is not held. |
+
+| `options` bit | Flag |
+|---|---|
+| 0 | replay |
+| 1 | skill_damage |
+| 2 | timeseries |
+| 3 | missiles |
+| 4 | rotation |
+| 5 | modifiers |
+
+- Readers that use `RSLT` MUST treat any error in it (checksum, codec, table, JSON) as absent
+  results, never as an error for the file.
+- A writer that changes `HEAD`, `AGNT`, `SKIL` or `EVNT` MUST drop `RSLT`: the results describe
+  those exact events.
+- `results_version` and the JSON shapes are axilog's (`axilog_api::results::RESULTS_VERSION`),
+  so other readers may ignore the section.
+- Readers that do not use `RSLT` skip it like any unknown section.
 
 ### `META`
 
@@ -247,6 +278,7 @@ Rendering the four tables back as EVTC (header, agent count and agents, skill co
 
 ## Versioning
 
+- 1.1 added `RSLT`.
 - Adding a section, a column, a column type tag, a `META` key, or a codec for sections that
   readers can skip is a minor version bump. A reader with a lower minor version still reads the
   file, skipping what it does not know.
@@ -269,7 +301,13 @@ Not part of the format; recorded so files from this crate are predictable.
   `write_axlog` writes them back unchanged with that codec. Sections stored with a codec this
   crate does not know are dropped. Unknown columns inside `HEAD`, `AGNT`, `SKIL` and `EVNT`,
   unknown `META` keys and the header's minor version and flags are not kept: a
-  `read_axlog` -> `write_axlog` round trip drops them and writes version 1.0. Only unknown
+  `read_axlog` -> `write_axlog` round trip drops them and writes version 1.1. Only unknown
   sections are carried through.
+- `add_section(axlog, section)` appends one section to an existing file. It copies every
+  existing section's stored bytes, codec and checksum unchanged (nothing is recompressed, and
+  damage in an existing section stays detectable), compresses the new section per its codec,
+  and writes version 1.1. It returns an error for a reserved or duplicate id, or when the result
+  would be refused by the size rules above. `AxlogFile::extra` and `write_axlog` carry
+  `RSLT` like any unknown section, so a caller that changes the events must remove it.
 - `read_axlog` and `read_axlog_tables` also read `EVNT` stored as plain columns in a codec-1
   section, the layout the first stage 1 builds wrote.
