@@ -898,6 +898,9 @@ pub struct ContributionOut {
     pub damage: u64,
     pub cc: u32,
     pub strips: u32,
+    /// Removed duration (ms) of the boons counted by `strips` -- see
+    /// `ContributionMetrics::strips_duration_ms`.
+    pub strips_duration_ms: u64,
     pub movement_impairing: u64,
 }
 /// arcdps healing-extension totals (M10, Task 1) -- see
@@ -1495,12 +1498,16 @@ pub fn build_report(
                         removed_stun_duration_ms: m.map(|m| m.removed_stun_duration_ms).unwrap_or(0) },
             downs_contribution: m.map(|m| ContributionOut {
                 damage: m.downs_contribution.damage, cc: m.downs_contribution.cc,
-                strips: m.downs_contribution.strips, movement_impairing: m.downs_contribution.movement_impairing,
-            }).unwrap_or(ContributionOut { damage: 0, cc: 0, strips: 0, movement_impairing: 0 }),
+                strips: m.downs_contribution.strips,
+                strips_duration_ms: m.downs_contribution.strips_duration_ms,
+                movement_impairing: m.downs_contribution.movement_impairing,
+            }).unwrap_or(ContributionOut { damage: 0, cc: 0, strips: 0, strips_duration_ms: 0, movement_impairing: 0 }),
             downed_by: m.map(|m| ContributionOut {
                 damage: m.downed_by.damage, cc: m.downed_by.cc,
-                strips: m.downed_by.strips, movement_impairing: m.downed_by.movement_impairing,
-            }).unwrap_or(ContributionOut { damage: 0, cc: 0, strips: 0, movement_impairing: 0 }),
+                strips: m.downed_by.strips,
+                strips_duration_ms: m.downed_by.strips_duration_ms,
+                movement_impairing: m.downed_by.movement_impairing,
+            }).unwrap_or(ContributionOut { damage: 0, cc: 0, strips: 0, strips_duration_ms: 0, movement_impairing: 0 }),
             boons: buffs::BOON_IDS.iter().map(|&(id, name, is_intensity)| {
                 let u = metrics.boon_uptime.get(&(p.agent_addr, id)).copied()
                     .unwrap_or(buffs::BoonUptime { presence_pct: 0.0, avg_stacks: 0.0 });

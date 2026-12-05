@@ -176,6 +176,11 @@ pub struct ContributionRow {
     pub damage: u64,
     pub cc: u32,
     pub strips: u32,
+    /// Removed duration (ms) of the boons counted by `strips` -- the
+    /// windowed twin of the support block's whole-fight
+    /// `strips_duration_ms`. See
+    /// `axilog_core::analysis::contribution::ContributionMetrics::strips_duration_ms`.
+    pub strips_duration_ms: u64,
     pub movement_impairing: u64,
 }
 
@@ -505,6 +510,7 @@ pub fn build_contribution(
         damage: c.damage,
         cc: c.cc,
         strips: c.strips,
+        strips_duration_ms: c.strips_duration_ms,
         movement_impairing: c.movement_impairing,
     };
     let mut by_entity = ByEntity::default();
@@ -757,6 +763,10 @@ mod tests {
         let row = block.by_entity.get(id).expect("row");
         assert_eq!(row.downs_contribution.damage, p.downs_contribution.damage);
         assert_eq!(row.downed_by.damage, p.downed_by.damage);
+        assert_eq!(row.downs_contribution.strips_duration_ms, p.downs_contribution.strips_duration_ms);
+        assert_eq!(row.downed_by.strips_duration_ms, p.downed_by.strips_duration_ms);
+        let json = serde_json::to_value(&row.downs_contribution).unwrap();
+        assert!(json.get("strips_duration_ms").is_some(), "native row carries the strip duration: {json}");
         // The per-skill slice carries only nonzero credits, and every skill
         // it names must be resolvable through the catalog it registered in.
         let built = cats.finish(&Default::default(), None);
