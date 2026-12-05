@@ -1,0 +1,32 @@
+name: axi-compat
+
+# Checks that axidps (which writes .axlog files with axilog built in) and AxiBridge
+# (which reads them through @axiapps/axilog) are pinned to compatible axilog versions,
+# and that AxiBridge's copy of the shared fixture matches ours. axidps and AxiBridge
+# run this same script from axilog's main branch. Here it only warns on drift: axilog
+# releasing ahead of its consumers is normal. See docs/COMPATIBILITY.md.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check pins
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/axi-compat.mjs --axilog .
