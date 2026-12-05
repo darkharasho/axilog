@@ -14,6 +14,21 @@ output, all suites passing).
      heading and fails the Release job (AFTER npm publish) if it finds none. Work in
      progress may sit under `## Unreleased`, but that heading MUST become
      `## vX.Y.Z — YYYY-MM-DD` before the tag is pushed. -->
+## v1.26.0 — 2026-12-05
+
+### Added
+- **`entities[].team_id`.** Each player and enemy entity now carries the raw
+  arcdps WvW team id behind its `team` colour (the id `encounter.teams[]`
+  pairs with a colour). `team` reads `"unknown"` both for a team the colour
+  table cannot place and for no team at all, so a consumer could not tell
+  two unplaced teams apart. On 184 real WvW fights, 18 have enemy players
+  whose colour is `"unknown"`; every one of them now has a `team_id`, and
+  several fights have two or three such teams. Team `0` ("no team") is never
+  emitted. A squad member whose colour comes from the recorder's team (a
+  subgroup-rescued member) takes the recorder's team id too.
+  `RESULTS_VERSION` is 5: stored `.axlog` results from earlier versions are
+  re-analyzed. The ei-json output is unchanged.
+
 ## v1.25.0 — 2026-12-05
 
 ### Fixed

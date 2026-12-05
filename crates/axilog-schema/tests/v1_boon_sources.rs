@@ -16,7 +16,7 @@ const STABILITY: u32 = 1122;
 const LUMINANCE: u32 = 73132;
 
 fn player(addr: u64, account: &str) -> Player {
-    Player {
+    Player { team_id: None,
         agent_addr: addr,
         account: account.into(),
         character: format!("Char{addr}"),

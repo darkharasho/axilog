@@ -125,7 +125,7 @@ pub(crate) mod tests_support {
         use axilog_core::model::{Encounter, Player};
 
         fn player(addr: u64, account: &str, in_squad: bool) -> Player {
-            Player {
+            Player { team_id: None,
                 agent_addr: addr,
                 account: account.into(),
                 character: format!("Char{addr}"),

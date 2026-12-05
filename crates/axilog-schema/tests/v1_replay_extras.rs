@@ -30,7 +30,7 @@ use axilog_core::analysis::{Metrics, PlayerMetrics, Timeline};
 use axilog_core::model::{Encounter, Player};
 
 fn player(addr: u64, account: &str) -> Player {
-    Player {
+    Player { team_id: None,
         agent_addr: addr,
         account: account.into(),
         character: format!("Char{addr}"),

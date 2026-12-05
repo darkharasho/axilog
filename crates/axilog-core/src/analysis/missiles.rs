@@ -374,7 +374,7 @@ mod tests {
     }
 
     fn player(addr: u64) -> Player {
-        Player {
+        Player { team_id: None,
             agent_addr: addr,
             account: ":A.1".into(),
             character: "Alice".into(),

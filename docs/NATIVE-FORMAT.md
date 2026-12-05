@@ -148,11 +148,11 @@ Real rows from the fixture, trimmed to four representative roles:
 ```json
 [
   { "id": 0, "role": "squad", "account": ":Anon145.6365", "character": "Anon145",
-    "profession": "Elementalist", "elite_spec": "Evoker", "team": "green",
+    "profession": "Elementalist", "elite_spec": "Evoker", "team": "green", "team_id": 2767,
     "subgroup": 0, "agent_addr": 9512, "instid": 5489, "combat_participant": true },
 
   { "id": 7, "role": "squad", "account": ":Anon106.4922", "character": "Anon106",
-    "profession": "Guardian", "elite_spec": "Dragonhunter", "team": "green",
+    "profession": "Guardian", "elite_spec": "Dragonhunter", "team": "green", "team_id": 2767,
     "subgroup": 2,
     "commander": { "variant": "purple-commander", "guid": "1993fadb6fb70e4383a223a54d311f7d",
       "segments": [[33847418, 33847418], [33847418, 33896600]] },
@@ -160,10 +160,10 @@ Real rows from the fixture, trimmed to four representative roles:
     "agent_addr": 4566, "instid": 3684, "combat_participant": true },
 
   { "id": 42, "role": "enemy_player", "profession": "Guardian",
-    "elite_spec": "Dragonhunter", "team": "blue",
+    "elite_spec": "Dragonhunter", "team": "blue", "team_id": 433,
     "agent_addr": 9594, "instid": 5089, "combat_participant": true },
 
-  { "id": 74, "role": "npc", "name": "Blood Fiend", "team": "blue",
+  { "id": 74, "role": "npc", "name": "Blood Fiend", "team": "blue", "team_id": 433,
     "agent_addr": 9718, "instid": 3287, "combat_participant": true }
 ]
 ```
@@ -184,6 +184,12 @@ exactly as GW2EI's own commander-timeline construction treats it — see
 for the full citation. An empty `segments` on a present `commander` means
 the tag was detected but its windows could not be resolved, not that the
 player never commanded.
+
+`team_id` (1.26.0) is the raw arcdps WvW team id behind `team`, the same id
+`encounter.teams[]` pairs with a colour. `team` is a colour, and every id the
+colour table cannot place reads `"unknown"` — the same as an agent with no
+team. `team_id` keeps two unplaced teams apart from each other and from no
+team. Team `0` ("no team") is never emitted; the field is absent instead.
 
 Absent fields are omitted, never emitted as `null` or `""` — a player entity
 has no `name`, an NPC has no `account`/`character`/`profession`. `id` is a

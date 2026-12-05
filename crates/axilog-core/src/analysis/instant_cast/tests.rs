@@ -106,7 +106,7 @@ fn player_agent(addr: u64) -> RawAgent {
 }
 
 fn player_with(addr: u64, profession: &str, elite: &str) -> Player {
-    Player {
+    Player { team_id: None,
         agent_addr: addr,
         account: format!("A{addr}"),
         character: format!("C{addr}"),

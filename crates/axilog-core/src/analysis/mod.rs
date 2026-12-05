@@ -911,7 +911,7 @@ mod tests {
     /// into the single surviving `PlayerMetrics` entry, not dropped.
     #[test]
     fn relog_damage_aggregates_across_all_account_addrs() {
-        let player = Player {
+        let player = Player { team_id: None,
             agent_addr: 1, // representative (first-seen addr)
             account: ":A.1".into(), character: "A".into(),
             profession: "Thief".into(), elite_spec: "".into(), team: "red".into(),
@@ -922,7 +922,7 @@ mod tests {
             kind: "wvw".into(), pve: None, map: "".into(), duration_ms: 2000,
             build: "".into(), revision: 1, recorded_by: None, teams: vec![],
             players: vec![player],
-            enemies: vec![Enemy { id: 9, instid: 0, name: "Foe".into(), team: "blue".into(), is_player: true, marker: None,
+            enemies: vec![Enemy { team_id: None, id: 9, instid: 0, name: "Foe".into(), team: "blue".into(), is_player: true, marker: None,
                 profession: Some("Necromancer".into()), elite_spec: Some("Reaper".into()), agent_addrs: vec![9] }],
             markers: vec![], ground_markers: vec![], tick_rate: None, objectives: Vec::new(), started_at_unix: None, log_start_ms: 0, map_id: None,
         };
@@ -940,7 +940,7 @@ mod tests {
     /// every one of an account's addrs, folded onto the representative.
     #[test]
     fn damage_taken_sums_incoming_damage_across_relog_addrs() {
-        let player = Player {
+        let player = Player { team_id: None,
             agent_addr: 1, account: ":A.1".into(), character: "A".into(),
             profession: "Thief".into(), elite_spec: "".into(), team: "red".into(),
             subgroup: 1, in_squad: true, commander: false, marker: None, commander_tag: None, guild_id: None,
@@ -950,7 +950,7 @@ mod tests {
             kind: "wvw".into(), pve: None, map: "".into(), duration_ms: 2000,
             build: "".into(), revision: 1, recorded_by: None, teams: vec![],
             players: vec![player],
-            enemies: vec![Enemy { id: 9, instid: 0, name: "Foe".into(), team: "blue".into(), is_player: true, marker: None,
+            enemies: vec![Enemy { team_id: None, id: 9, instid: 0, name: "Foe".into(), team: "blue".into(), is_player: true, marker: None,
                 profession: Some("Necromancer".into()), elite_spec: Some("Reaper".into()), agent_addrs: vec![9] }],
             markers: vec![], ground_markers: vec![], tick_rate: None, objectives: Vec::new(), started_at_unix: None, log_start_ms: 0, map_id: None,
         };
@@ -969,7 +969,7 @@ mod tests {
     /// the non-representative addr.
     #[test]
     fn per_enemy_damage_folds_across_deduped_enemy_addrs() {
-        let player = Player {
+        let player = Player { team_id: None,
             agent_addr: 1, account: ":A.1".into(), character: "A".into(),
             profession: "Thief".into(), elite_spec: "".into(), team: "red".into(),
             subgroup: 1, in_squad: true, commander: false, marker: None, commander_tag: None, guild_id: None,
@@ -981,7 +981,7 @@ mod tests {
             players: vec![player],
             // Enemy deduped from a relog: representative addr 9, but also
             // covers raw addr 10 (the post-relog addr).
-            enemies: vec![Enemy { id: 9, instid: 0, name: "Foe".into(), team: "blue".into(),
+            enemies: vec![Enemy { team_id: None, id: 9, instid: 0, name: "Foe".into(), team: "blue".into(),
                 is_player: true, marker: None,
                 profession: Some("Necromancer".into()), elite_spec: Some("Reaper".into()),
                 agent_addrs: vec![9, 10] }],
@@ -1007,7 +1007,7 @@ mod tests {
     #[test]
     fn combat_participant_enemies_keeps_only_interacting_npcs_and_all_players() {
         use crate::evtc::result;
-        let player = Player {
+        let player = Player { team_id: None,
             agent_addr: 1, account: ":A.1".into(), character: "A".into(),
             profession: "Thief".into(), elite_spec: "".into(), team: "red".into(),
             subgroup: 1, in_squad: true, commander: false, marker: None, commander_tag: None, guild_id: None,
@@ -1019,23 +1019,23 @@ mod tests {
             players: vec![player],
             enemies: vec![
                 // Received damage from the squad.
-                Enemy { id: 9, instid: 0, name: "TookDamage".into(), team: "blue".into(),
+                Enemy { team_id: None, id: 9, instid: 0, name: "TookDamage".into(), team: "blue".into(),
                     is_player: false, marker: None, profession: None, elite_spec: None,
                     agent_addrs: vec![9] },
                 // Dealt damage to the squad (e.g. an enemy catapult).
-                Enemy { id: 10, instid: 0, name: "DealtDamage".into(), team: "blue".into(),
+                Enemy { team_id: None, id: 10, instid: 0, name: "DealtDamage".into(), team: "blue".into(),
                     is_player: false, marker: None, profession: None, elite_spec: None,
                     agent_addrs: vec![10] },
                 // Received CC from the squad, no damage either direction.
-                Enemy { id: 11, instid: 0, name: "TookCc".into(), team: "blue".into(),
+                Enemy { team_id: None, id: 11, instid: 0, name: "TookCc".into(), team: "blue".into(),
                     is_player: false, marker: None, profession: None, elite_spec: None,
                     agent_addrs: vec![11] },
                 // Zero interaction -- the loot-bag/tactivator/chest case.
-                Enemy { id: 12, instid: 0, name: "LootBag".into(), team: "blue".into(),
+                Enemy { team_id: None, id: 12, instid: 0, name: "LootBag".into(), team: "blue".into(),
                     is_player: false, marker: None, profession: None, elite_spec: None,
                     agent_addrs: vec![12] },
                 // Zero interaction, but a real enemy PLAYER -- always kept.
-                Enemy { id: 13, instid: 0, name: "UntouchedFoe".into(), team: "blue".into(),
+                Enemy { team_id: None, id: 13, instid: 0, name: "UntouchedFoe".into(), team: "blue".into(),
                     is_player: true, marker: None,
                     profession: Some("Guardian".into()), elite_spec: Some("Firebrand".into()),
                     agent_addrs: vec![13] },

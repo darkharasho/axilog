@@ -60,6 +60,12 @@ pub struct EntityOut {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub elite_spec: Option<String>,
     pub team: String,
+    /// The raw arcdps WvW team id behind `team`, when the log recorded one
+    /// (team 0, "no team", is absent). `team` is a colour, and every team id
+    /// the colour table cannot place reads `"unknown"` -- the same as no team
+    /// at all. This keeps those teams apart (axilog 1.26.0).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub team_id: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub subgroup: Option<u8>,
     /// The commander tag this entity carries, when it carries one.
@@ -198,6 +204,7 @@ pub fn build_entities(
                 profession: Some(p.profession.clone()),
                 elite_spec: Some(p.elite_spec.clone()),
                 team: p.team.clone(),
+                team_id: p.team_id,
                 subgroup: Some(p.subgroup),
                 commander: p.commander_tag.as_ref().map(|c| CommanderOut {
                     variant: c.variant.clone(),
@@ -246,6 +253,7 @@ pub fn build_entities(
                 profession: e.profession.clone(),
                 elite_spec: e.elite_spec.clone(),
                 team: e.team.clone(),
+                team_id: e.team_id,
                 subgroup: None,
                 commander: None,
                 guild_id: None,
@@ -324,7 +332,7 @@ mod tests {
     use axilog_core::analysis::Metrics;
 
     fn player(addr: u64, account: &str, in_squad: bool, subgroup: u8) -> Player {
-        Player {
+        Player { team_id: None,
             agent_addr: addr,
             account: account.into(),
             character: format!("Char{addr}"),
@@ -342,7 +350,7 @@ mod tests {
     }
 
     fn enemy(id: u64, name: &str, is_player: bool, profession: Option<&str>) -> Enemy {
-        Enemy {
+        Enemy { team_id: None,
             id,
             instid: id as u16,
             name: name.into(),

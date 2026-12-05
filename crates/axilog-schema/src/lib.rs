@@ -1831,13 +1831,13 @@ mod tests {
         let enc = Encounter { log_start_ms: 0, kind: "wvw".into(), pve: None, map:"".into(), duration_ms:1000,
             build:"".into(), revision:1, recorded_by:None, teams:vec![], players:vec![],
             enemies: vec![
-                Enemy { id: 9, instid: 0, name: "Participant".into(), team: "blue".into(),
+                Enemy { team_id: None, id: 9, instid: 0, name: "Participant".into(), team: "blue".into(),
                     is_player: false, marker: None, profession: None, elite_spec: None,
                     agent_addrs: vec![9] },
-                Enemy { id: 10, instid: 0, name: "LootBag".into(), team: "blue".into(),
+                Enemy { team_id: None, id: 10, instid: 0, name: "LootBag".into(), team: "blue".into(),
                     is_player: false, marker: None, profession: None, elite_spec: None,
                     agent_addrs: vec![10] },
-                Enemy { id: 11, instid: 0, name: "EnemyPlayer".into(), team: "blue".into(),
+                Enemy { team_id: None, id: 11, instid: 0, name: "EnemyPlayer".into(), team: "blue".into(),
                     is_player: true, marker: None,
                     profession: Some("Necromancer".into()), elite_spec: Some("Reaper".into()),
                     agent_addrs: vec![11] },
@@ -2004,7 +2004,7 @@ mod tests {
     #[test]
     fn ei_targets_for_a_pve_encounter_are_the_trigger_species_only() {
         use axilog_core::model::Enemy;
-        let npc = |id: u64, name: &str| Enemy {
+        let npc = |id: u64, name: &str| Enemy { team_id: None,
             id, instid: 0, name: name.into(), team: "red".into(),
             is_player: false, marker: None, profession: None, elite_spec: None,
             agent_addrs: vec![id],
@@ -2037,7 +2037,7 @@ mod tests {
     fn serializes_report_with_versions() {
         let enc = Encounter { log_start_ms: 0, kind: "wvw".into(), pve: None, map:"Eternal Battlegrounds".into(),
             duration_ms:1000, build:"20260114".into(), revision:1, recorded_by:None,
-            teams:vec![], players:vec![Player{agent_addr:1,account:":A.1".into(),
+            teams:vec![], players:vec![Player{ team_id: None,agent_addr:1,account:":A.1".into(),
             character:"A".into(),profession:"Thief".into(),elite_spec:"".into(),
             team:"red".into(),subgroup:1,in_squad:true,commander:false,marker:None,commander_tag:None,guild_id:None,agent_addrs:vec![1]}],
             enemies:vec![], markers:vec![], ground_markers: vec![], tick_rate:None, objectives: Vec::new(), started_at_unix: None, map_id: None };
@@ -2073,10 +2073,10 @@ mod tests {
         let enc = Encounter { log_start_ms: 0, kind: "wvw".into(), pve: None, map:"".into(),
             duration_ms:1000, build:"20260114".into(), revision:1, recorded_by:None,
             teams:vec![], players:vec![
-                Player{agent_addr:1,account:":A.1".into(),character:"A".into(),
+                Player{ team_id: None,agent_addr:1,account:":A.1".into(),character:"A".into(),
                     profession:"Thief".into(),elite_spec:"".into(),team:"red".into(),
                     subgroup:1,in_squad:true,commander:false,marker:None,commander_tag:None,guild_id:None,agent_addrs:vec![1]},
-                Player{agent_addr:2,account:":B.1".into(),character:"B".into(),
+                Player{ team_id: None,agent_addr:2,account:":B.1".into(),character:"B".into(),
                     profession:"Guardian".into(),elite_spec:"".into(),team:"red".into(),
                     subgroup:1,in_squad:true,commander:false,marker:None,commander_tag:None,guild_id:None,agent_addrs:vec![2]},
             ],
@@ -2118,7 +2118,7 @@ mod tests {
         let enc = Encounter { log_start_ms: 0, kind: "wvw".into(), pve: None, map:"".into(),
             duration_ms:1000, build:"20260114".into(), revision:1, recorded_by:None,
             teams:vec![], players:vec![
-                Player{agent_addr:1,account:":A.1".into(),character:"A".into(),
+                Player{ team_id: None,agent_addr:1,account:":A.1".into(),character:"A".into(),
                     profession:"Thief".into(),elite_spec:"".into(),team:"red".into(),
                     subgroup:1,in_squad:true,commander:false,marker:None,commander_tag:None,guild_id:None,agent_addrs:vec![1]},
             ],
@@ -2167,7 +2167,7 @@ mod tests {
         let enc = Encounter { log_start_ms: 0, kind: "wvw".into(), pve: None, map:"".into(),
             duration_ms:2000, build:"20260114".into(), revision:1, recorded_by:None,
             teams:vec![], players:vec![
-                Player{agent_addr:1,account:":A.1".into(),character:"A".into(),
+                Player{ team_id: None,agent_addr:1,account:":A.1".into(),character:"A".into(),
                     profession:"Thief".into(),elite_spec:"".into(),team:"red".into(),
                     subgroup:1,in_squad:true,commander:false,marker:None,commander_tag:None,guild_id:None,agent_addrs:vec![1]},
             ],
@@ -2227,7 +2227,7 @@ mod tests {
         let enc = Encounter { log_start_ms: 0, kind: "wvw".into(), pve: None, map:"".into(),
             duration_ms:1000, build:"20260114".into(), revision:1, recorded_by:None,
             teams:vec![], players:vec![
-                Player{agent_addr:1,account:":A.1".into(),character:"A".into(),
+                Player{ team_id: None,agent_addr:1,account:":A.1".into(),character:"A".into(),
                     profession:"Thief".into(),elite_spec:"".into(),team:"red".into(),
                     subgroup:1,in_squad:true,commander:false,marker:None,commander_tag:None,guild_id:None,agent_addrs:vec![1]},
             ],
@@ -2311,7 +2311,7 @@ mod tests {
         use axilog_core::evtc::{sc, RawEvent, RawHeader, RawLog};
         use axilog_core::model::Player;
 
-        let player = Player {
+        let player = Player { team_id: None,
             agent_addr: 1, account: ":A.1".into(), character: "Alice".into(),
             profession: "Thief".into(), elite_spec: "".into(), team: "red".into(),
             subgroup: 1, in_squad: true, commander: true, marker: None, commander_tag: None, guild_id: None,
@@ -2360,7 +2360,7 @@ mod tests {
         use axilog_core::evtc::{sc, RawEvent, RawHeader, RawLog};
         use axilog_core::model::Player;
 
-        let player = Player {
+        let player = Player { team_id: None,
             agent_addr: 1, account: ":A.1".into(), character: "Alice".into(),
             profession: "Thief".into(), elite_spec: "".into(), team: "red".into(),
             subgroup: 1, in_squad: true, commander: false, marker: None, commander_tag: None, guild_id: None,

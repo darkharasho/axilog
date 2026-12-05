@@ -3044,7 +3044,7 @@ mod tests {
         use axilog_core::model::Enemy;
         let enc = Encounter{log_start_ms: 0,kind: "wvw".into(), pve: None,map:"Eternal Battlegrounds".into(),
             duration_ms:1000,build:"".into(),revision:1,recorded_by:Some(":A.1".into()),
-            teams:vec![],players:vec![Player{agent_addr:1,account:":A.1".into(),
+            teams:vec![],players:vec![Player{ team_id: None,agent_addr:1,account:":A.1".into(),
             character:"A".into(),profession:"Thief".into(),elite_spec:"Daredevil".into(),
             team:"red".into(),subgroup:2,in_squad:true,commander:true,marker:None,
             // A real log never has one without the other: `wvw::apply`'s
@@ -3055,14 +3055,14 @@ mod tests {
             // the pipeline it stands in for.
             commander_tag:Some(axilog_core::model::CommanderTag{variant:"blue".into(),guid:"g".into(),segments:vec![]}),
             guild_id:None,agent_addrs:vec![1]},
-            Player{agent_addr:2,account:":B.2".into(),
+            Player{ team_id: None,agent_addr:2,account:":B.2".into(),
             character:"B".into(),profession:"Guardian".into(),elite_spec:"".into(),
             team:"red".into(),subgroup:2,in_squad:true,commander:false,marker:None,commander_tag:None,guild_id:None,agent_addrs:vec![2]}],
-            enemies:vec![Enemy{id:9,instid:9,name:"Foe".into(),team:"blue".into(),
+            enemies:vec![Enemy{ team_id: None,id:9,instid:9,name:"Foe".into(),team:"blue".into(),
             is_player:true,marker:None,
             profession:Some("Necromancer".into()),elite_spec:Some("Reaper".into()),
             agent_addrs:vec![9]},
-            Enemy{id:10,instid:10,name:"Gadget".into(),team:"blue".into(),
+            Enemy{ team_id: None,id:10,instid:10,name:"Gadget".into(),team:"blue".into(),
             is_player:false,marker:None,profession:None,elite_spec:None,
             agent_addrs:vec![10]}],
             markers: vec![], ground_markers: vec![],tick_rate:None,objectives: Vec::new(), started_at_unix:None, map_id:None};
@@ -3256,7 +3256,7 @@ mod tests {
         use axilog_core::analysis::support::SupportMetrics;
         let enc = Encounter{log_start_ms: 0,kind: "wvw".into(), pve: None,map:"Eternal Battlegrounds".into(),
             duration_ms:1000,build:"".into(),revision:1,recorded_by:None,
-            teams:vec![],players:vec![Player{agent_addr:1,account:":A.1".into(),
+            teams:vec![],players:vec![Player{ team_id: None,agent_addr:1,account:":A.1".into(),
             character:"Nim Iss".into(),profession:"Thief".into(),elite_spec:"".into(),
             team:"red".into(),subgroup:1,in_squad:true,commander:false,marker:None,commander_tag:None,guild_id:None,agent_addrs:vec![1]}],
             enemies:vec![],markers: vec![], ground_markers: vec![],tick_rate:None,objectives: Vec::new(), started_at_unix:None, map_id:None};
@@ -3627,7 +3627,7 @@ mod tests {
         let mut targets: Vec<u32> = Vec::new();
         for p in &report.players {
             let id = entities.len() as u32;
-            entities.push(EntityOut {
+            entities.push(EntityOut { team_id: None,
                 id,
                 role: if p.in_squad { Role::Squad } else { Role::FriendlyPlayer },
                 account: Some(p.account.clone()),
@@ -3648,7 +3648,7 @@ mod tests {
         }
         for e in &report.ei_targets {
             let id = entities.len() as u32;
-            entities.push(EntityOut {
+            entities.push(EntityOut { team_id: None,
                 id,
                 role: if e.is_player { Role::EnemyPlayer } else { Role::Npc },
                 account: None,
@@ -3828,7 +3828,7 @@ mod tests {
             min: e.min, max: e.max, crit_hits: e.crit_hits, flank_hits: e.flank_hits,
             player_total: e.player_total, outcomes: None,
         };
-        let ent = |id: u32, role: Role, addr: u64| EntityOut {
+        let ent = |id: u32, role: Role, addr: u64| EntityOut { team_id: None,
             id, role, account: None, character: None, name: None, profession: None,
             elite_spec: None, team: String::new(), subgroup: None, commander: None,
             guild_id: None, marker: None, agent_addr: addr, instid: None,

@@ -890,7 +890,7 @@ fn a_log_without_the_healing_extension_reports_unsupported_not_empty() {
         revision: 1,
         recorded_by: None,
         teams: vec![],
-        players: vec![Player {
+        players: vec![Player { team_id: None,
             agent_addr: 1,
             account: ":Squaddie.1".into(),
             character: "Char1".into(),

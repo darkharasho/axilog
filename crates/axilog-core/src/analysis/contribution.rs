@@ -744,13 +744,13 @@ mod tests {
         Encounter {
             kind: "wvw".into(), pve: None, map: "".into(), duration_ms: 100_000, build: "".into(),
             revision: 1, recorded_by: None, teams: vec![],
-            players: squad_addrs.iter().map(|&a| Player {
+            players: squad_addrs.iter().map(|&a| Player { team_id: None,
                 agent_addr: a, account: format!(":P{a}.1"), character: format!("P{a}"),
                 profession: "Thief".into(), elite_spec: "".into(), team: "red".into(),
                 subgroup: 1, in_squad: true, commander: false, marker: None, commander_tag: None, guild_id: None,
                 agent_addrs: vec![a],
             }).collect(),
-            enemies: enemy_player_addrs.iter().map(|&a| Enemy {
+            enemies: enemy_player_addrs.iter().map(|&a| Enemy { team_id: None,
                 id: a, instid: 0, name: format!("E{a}"), team: "blue".into(), is_player: true,
                 marker: None, profession: Some("Necromancer".into()), elite_spec: Some("Reaper".into()),
                 agent_addrs: vec![a],
@@ -782,13 +782,13 @@ mod tests {
         Encounter {
             kind: "wvw".into(), pve: None, map: "".into(), duration_ms: 100_000, build: "".into(),
             revision: 1, recorded_by: None, teams: vec![],
-            players: squad_addrs.iter().map(|&a| Player {
+            players: squad_addrs.iter().map(|&a| Player { team_id: None,
                 agent_addr: a, account: format!(":P{a}.1"), character: format!("P{a}"),
                 profession: "Thief".into(), elite_spec: "".into(), team: "red".into(),
                 subgroup: 1, in_squad: true, commander: false, marker: None, commander_tag: None, guild_id: None,
                 agent_addrs: vec![a],
             }).collect(),
-            enemies: vec![Enemy {
+            enemies: vec![Enemy { team_id: None,
                 id: enemy_id, instid: 0, name: "E".into(), team: "blue".into(), is_player: true,
                 marker: None, profession: Some("Necromancer".into()), elite_spec: Some("Reaper".into()),
                 agent_addrs: enemy_addrs,

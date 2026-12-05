@@ -437,7 +437,7 @@ mod tests {
     }
 
     fn player(addr: u64, in_squad: bool) -> Player {
-        Player {
+        Player { team_id: None,
             agent_addr: addr, account: format!(":P{addr}.0001"), character: format!("P{addr}"),
             profession: "Guardian".into(), elite_spec: "".into(), team: "red".into(),
             subgroup: 1, in_squad, commander: false, marker: None, commander_tag: None,
@@ -446,7 +446,7 @@ mod tests {
     }
 
     fn enemy(addr: u64) -> Enemy {
-        Enemy {
+        Enemy { team_id: None,
             id: addr, instid: addr as u16, name: format!("E{addr}"), team: "blue".into(),
             is_player: true, marker: None, profession: Some("Necromancer".into()),
             elite_spec: Some("".into()), agent_addrs: vec![addr],
