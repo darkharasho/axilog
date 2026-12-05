@@ -240,6 +240,15 @@ If the tag doesn't match `Cargo.toml`'s version, the workflow fails immediately 
 clear error — fix the version, delete the bad tag (`git tag -d vX.Y.Z && git push
 --delete origin vX.Y.Z`), and retag.
 
+### After a release that changes `RESULTS_VERSION` or the `.axlog` container
+
+axidps stores parse results in every `.axlog`, and AxiBridge only uses them when both
+are pinned to axilog versions with the same `RESULTS_VERSION`. When this release moves
+that number (or the container major), move AxiBridge's `@axiapps/axilog` and axidps's
+axilog git rev together, then refresh the table:
+`GITHUB_TOKEN=... node scripts/axi-compat.mjs --history 8 --write-doc docs/COMPATIBILITY.md`.
+See [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
+
 ### If the release job fails after npm-publish
 
 `release` is the last gated job, so a failure there (missing changelog section, a
