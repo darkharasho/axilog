@@ -14,6 +14,26 @@ output, all suites passing).
      heading and fails the Release job (AFTER npm publish) if it finds none. Work in
      progress may sit under `## Unreleased`, but that heading MUST become
      `## vX.Y.Z — YYYY-MM-DD` before the tag is pushed. -->
+## v1.25.0 — 2026-12-05
+
+### Fixed
+- **Deaths nobody got up from are kept.** Dead intervals
+  (`blocks.replay.by_entity[].dead`, `blocks.replay.tracks.by_entity[].dead_intervals`
+  and ei-json `players[].combatReplayData.dead`) used to need a
+  `CHANGE_UP` to close, so a death that ended in a despawn or was still open
+  when the log ended was dropped. It now closes at the agent's last event of
+  any kind (GW2EI's `LastAware`). A `CHANGE_DOWN` or second `CHANGE_DEAD`
+  while a death is open now ends that death instead of replacing it. On 184
+  real WvW fights, enemy deaths now match GW2EI's (ei-json `targets[]`) in
+  every fight; before, 58 fights undercounted. Open down and `dc` intervals
+  at log end are still dropped.
+
+### Changed
+- Player `active_ms` (ei-json `activeTimes`) and `stack_dist` now leave out
+  the time after a final death, as GW2EI does.
+- `RESULTS_VERSION` is now 4: native and ei-json dead intervals changed, so
+  results stored at version 3 are no longer served.
+
 ## v1.24.0 — 2026-12-04
 
 ### Added
