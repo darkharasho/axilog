@@ -1327,9 +1327,11 @@ fn ei_doc<'a>(report: &'a ReportV1, replay: EiReplayInput<'a>) -> EiDoc<'a> {
             // names verified against a real dps.report EI export
             // (axibridge's `test-fixtures/boon/20260117-181030.json`,
             // `players[0].support[0]`: `condiCleanse`, `condiCleanseSelf`,
-            // `boonStrips`, `resurrects`). The `*Time`/`boonStripDownContribution*`
-            // sibling fields real EI also carries aren't computed here, so they're
-            // omitted rather than faked (same convention as `statsTargets` above).
+            // `boonStrips`, `resurrects`). Of the `*Time` sibling fields real EI
+            // also carries, `boonStripsTime` and the `boonStripDownContribution*`
+            // pair are now filled (see their comments below); the rest aren't
+            // computed here, so they're omitted rather than faked (same
+            // convention as `statsTargets` above).
             "support": [ {
                 "stunBreak": n_cc.map_or(0, |c| c.stun_breaks),
                 "removedStunDuration": n_cc.map_or(0, |c| c.removed_stun_duration_ms) as f64 / 1000.0,
@@ -1372,6 +1374,22 @@ fn ei_doc<'a>(report: &'a ReportV1, replay: EiReplayInput<'a>) -> EiDoc<'a> {
                 // strips_duration_ms` for the full transcription and what
                 // the calibration's reconstruction pins.
                 "boonStripsTime": ei_time_secs(n_support.map_or(0, |s| s.strips_duration_ms)),
+                // GW2EI's `JsonPlayerSupport.BoonStripDownContribution` /
+                // `...Time` (`JsonStatisticsBuilder.cs` copies them from
+                // `SupportStatistics`, which sums `SupportPerAllyStatistics.
+                // FoeRemovalsDownContribution` over boons and divides the
+                // time by 1000 at `TimeDigit` -- hence seconds here, like
+                // `boonStripsTime`). Filled from the native
+                // `downs_contribution` strip count and duration: the
+                // closest-concept placement `downContribution` above
+                // already uses, NOT a parity claim -- the window is the
+                // arcdps methodology, not EI's `IsDownedBeforeNext90`, and
+                // the duration is the true sum (no per-boon clamp to the
+                // log length). See `ContributionMetrics::strips_duration_ms`.
+                "boonStripDownContribution": n_contribution.map_or(0, |c| c.downs_contribution.strips),
+                "boonStripDownContributionTime": ei_time_secs(
+                    n_contribution.map_or(0, |c| c.downs_contribution.strips_duration_ms),
+                ),
                 "resurrects": n_support.map_or(0, |s| s.resurrects)
             } ],
             // `buffUptimes[]` (M3 Task 5): one entry per tracked boon (the 12 in
@@ -3108,6 +3126,21 @@ mod tests {
         axilog_schema::v1::build_report_v1(&enc, &m, &legacy, "0.1.0", None, passes)
     }
 
+    /// `fightName` is `"Detailed WvW - " + encounter.map` for WvW, so the
+    /// two GW2EI `MapIDs.cs` maps without replay geometry (Obsidian
+    /// Sanctum, Armistice Bastion) carry their names into it too.
+    #[test]
+    fn wvw_fight_name_follows_the_encounter_map_name() {
+        for map in ["Eternal Battlegrounds", "Obsidian Sanctum", "Armistice Bastion"] {
+            let (mut enc, m) = sample_inputs();
+            enc.map = map.into();
+            let legacy = axilog_schema::build_report(&enc, &m, "0.1.0", None, None, false, false, false, None);
+            let v1 = axilog_schema::v1::build_report_v1(&enc, &m, &legacy, "0.1.0", None, &Default::default());
+            let v = to_ei_json(&v1, None);
+            assert_eq!(v["fightName"], format!("Detailed WvW - {map}"));
+        }
+    }
+
     #[test]
     fn maps_core_ei_fields() {
         let v = to_ei_json(&sample_report_v1(), None);
@@ -3284,6 +3317,26 @@ mod tests {
         assert_eq!(quickness["buffData"][0]["presence"], 0.0);
     }
 
+    /// `support[0].boonStripDownContribution` / `...Time` come from the
+    /// native `downs_contribution.strips` / `strips_duration_ms`; the time
+    /// is in seconds, as GW2EI's `SupportStatistics` divides it
+    /// (`Math.Round(BoonStripDownContributionTime / 1000.0, TimeDigit)`).
+    #[test]
+    fn support_block_carries_boon_strip_down_contribution() {
+        let (enc, mut m) = sample_inputs();
+        m.players[0].downs_contribution.strips = 3;
+        m.players[0].downs_contribution.strips_duration_ms = 4321;
+        let legacy = axilog_schema::build_report(&enc, &m, "0.1.0", None, None, false, false, false, None);
+        let v1 = axilog_schema::v1::build_report_v1(&enc, &m, &legacy, "0.1.0", None, &Default::default());
+        let v = to_ei_json(&v1, None);
+        let support = &v["players"][0]["support"][0];
+        assert_eq!(support["boonStripDownContribution"], 3);
+        assert_eq!(support["boonStripDownContributionTime"], 4.321);
+        let other = &v["players"][1]["support"][0];
+        assert_eq!(other["boonStripDownContribution"], 0);
+        assert_eq!(other["boonStripDownContributionTime"], 0);
+    }
+
     #[test]
     fn support_block_carries_the_four_new_computed_fields() {
         let (v1, _) = sample_v1_and_report_with_boons();
@@ -3369,9 +3422,9 @@ mod tests {
                 downs_dealt: 0, kills_dealt: 0, downs_taken: 0, deaths: 0,
                 damage_taken: 0,
                 cc: CcOut { applied_total: 0, applied_duration_ms: 0, stun_breaks: 0, removed_stun_duration_ms: 0 },
-                downs_contribution: ContributionOut { damage: 0, cc: 0, strips: 0, movement_impairing: 0 },
+                downs_contribution: ContributionOut { damage: 0, cc: 0, strips: 0, strips_duration_ms: 0, movement_impairing: 0 },
                 per_target: None,
-                downed_by: ContributionOut { damage: 0, cc: 0, strips: 0, movement_impairing: 0 },
+                downed_by: ContributionOut { damage: 0, cc: 0, strips: 0, strips_duration_ms: 0, movement_impairing: 0 },
                 boons: vec![],
                 support: SupportOut { cleanses: 0, cleanses_self: 0, cleanses_minions: 0, cleanses_arcdps: 0, cleanses_arcdps_by_minion: 0, cleanses_arcdps_on_minion: 0, strips: 0, strips_arcdps: 0, strips_arcdps_by_minion: 0, strips_arcdps_on_minion: 0, strips_duration_ms: 0, resurrects: 0 },
                 healing,
@@ -3510,9 +3563,9 @@ mod tests {
             damage: DamageOut { total: 0, dps: 0.0, per_enemy: vec![] },
             downs_dealt: 0, kills_dealt: 0, downs_taken: 0, deaths: 0, damage_taken: 0,
             cc: CcOut { applied_total: 0, applied_duration_ms: 0, stun_breaks: 0, removed_stun_duration_ms: 0 },
-            downs_contribution: ContributionOut { damage: 0, cc: 0, strips: 0, movement_impairing: 0 },
+            downs_contribution: ContributionOut { damage: 0, cc: 0, strips: 0, strips_duration_ms: 0, movement_impairing: 0 },
             per_target: None,
-            downed_by: ContributionOut { damage: 0, cc: 0, strips: 0, movement_impairing: 0 },
+            downed_by: ContributionOut { damage: 0, cc: 0, strips: 0, strips_duration_ms: 0, movement_impairing: 0 },
             boons: vec![],
             support: SupportOut { cleanses: 0, cleanses_self: 0, cleanses_minions: 0, cleanses_arcdps: 0, cleanses_arcdps_by_minion: 0, cleanses_arcdps_on_minion: 0, strips: 0, strips_arcdps: 0, strips_arcdps_by_minion: 0, strips_arcdps_on_minion: 0, strips_duration_ms: 0, resurrects: 0 },
             healing: None,

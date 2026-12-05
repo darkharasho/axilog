@@ -410,6 +410,24 @@ Notes proven by this example, not asserted in prose:
   `defenses` — the same split GW2EI makes (`defenses[0].downCount`/
   `deadCount`). All four are always present; none needs a flag.
 
+### `contribution` rows: the arcdps down-contribution window
+
+`blocks.contribution.by_entity.<id>` carries two rows of the same shape:
+`downs_contribution` (this player's own credit toward downing enemy players)
+and `downed_by` (what non-squad contributors did to this player before each
+of their own downs). Each row holds `damage`, `cc`, `strips`,
+`strips_duration_ms` and `movement_impairing`, all counted only inside the
+arcdps methodology's window before each down.
+
+- `strips` counts hostile boon removals (`BUFFREMOVE_ALL`; a single stack of
+  stability does not count). `strips_duration_ms` sums the removed duration
+  of exactly those strips, in ms: the same per-strip duration the support
+  block's whole-fight `strips_duration_ms` sums. ei-json reports the outgoing
+  pair as `support[0].boonStripDownContribution` and
+  `boonStripDownContributionTime` (seconds, as GW2EI does). GW2EI picks its
+  strips differently (enemies that go from 90% health to downed), so those
+  two numbers are axilog's window, not a copy of GW2EI's.
+
 ### `boons` rows: `sources`, the per-skill estimate
 
 On post-2026-05 logs, a `boons` row for a boon the entity **applied** also
@@ -1104,6 +1122,10 @@ share a coordinate space, and `bounds` must not be used as if they did.
 consumers joining against their own per-map assets (tile sets, objective
 catalogs, landmark tables). It is present with or without `--replay`; match
 on it rather than on the `encounter.map` display string, which is prose.
+`encounter.map` names every WvW map id GW2EI's `MapIDs.cs` lists — the five
+arena maps above plus Obsidian Sanctum (899) and Armistice Bastion (1315),
+which have a name but no `arena` — and reads `World vs World` for any other
+id.
 
 ```json
 {

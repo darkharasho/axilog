@@ -18,7 +18,7 @@ use serde_json::Value;
 ///
 /// The guard hashes only [`STORED_DEFAULT_OPTS`] renders of `.axlog` input. A writer that
 /// stores results for other options must extend it to those options first.
-pub const RESULTS_VERSION: u32 = 2;
+pub const RESULTS_VERSION: u32 = 3;
 
 /// axibridge's default parse options (`mapParserSettingsToAxilogOptions({})`); what axidps
 /// stores.

@@ -51,11 +51,13 @@ blocks.contribution.by_entity.<id>.downed_by.cc
 blocks.contribution.by_entity.<id>.downed_by.damage
 blocks.contribution.by_entity.<id>.downed_by.movement_impairing
 blocks.contribution.by_entity.<id>.downed_by.strips
+blocks.contribution.by_entity.<id>.downed_by.strips_duration_ms
 blocks.contribution.by_entity.<id>.downs_contribution
 blocks.contribution.by_entity.<id>.downs_contribution.cc
 blocks.contribution.by_entity.<id>.downs_contribution.damage
 blocks.contribution.by_entity.<id>.downs_contribution.movement_impairing
 blocks.contribution.by_entity.<id>.downs_contribution.strips
+blocks.contribution.by_entity.<id>.downs_contribution.strips_duration_ms
 blocks.contribution.by_entity.<id>.downs_contribution_by_skill
 blocks.contribution.by_entity.<id>.downs_contribution_by_skill.<id>
 blocks.damage

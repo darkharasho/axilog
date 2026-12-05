@@ -483,6 +483,10 @@ class ContributionOut(TypedDict):
     damage: int
     cc: int
     strips: int
+    #: Removed duration (ms) of the boons counted by ``strips``; EI-JSON's
+    #: ``support[0].boonStripDownContributionTime`` (in seconds) for the
+    #: outgoing direction.
+    strips_duration_ms: int
     movement_impairing: int
 
 # --- healing (M10, Task 1) -------------------------------------------------
@@ -1577,6 +1581,10 @@ class ContributionRow(TypedDict):
     damage: int
     cc: int
     strips: int
+    #: Removed duration (ms) of the boons counted by ``strips``; EI-JSON's
+    #: ``support[0].boonStripDownContributionTime`` (in seconds) for the
+    #: outgoing direction.
+    strips_duration_ms: int
     movement_impairing: int
 
 class ContributionEntity(TypedDict):

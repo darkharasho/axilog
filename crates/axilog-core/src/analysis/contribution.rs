@@ -59,7 +59,8 @@
 //!   era-gated predicate, not re-deriving it), `strips` (+1 per hostile
 //!   `BUFFREMOVE_ALL` of a boon-category buff off the target, with the
 //!   stability >1-stack carve-out -- see `credit_window`'s strips branch
-//!   for the full `RemovedStacks` field citation), `movement_impairing`
+//!   for the full `RemovedStacks` field citation; `strips_duration_ms`
+//!   sums the same strips' removed durations), `movement_impairing`
 //!   (impairment amount credited to the IMPAIRER via a packed instid in a
 //!   pre-era SINGLE-removal row's `overstack` field -- see that same
 //!   function's movement-impairing branch for the full, honestly-caveated
@@ -108,6 +109,21 @@ pub struct ContributionMetrics {
     /// Count of in-window hostile boon-category `BUFFREMOVE_ALL` events
     /// credited (the stability >1-stack carve-out applies here).
     pub strips: u32,
+    /// Sum of the removed durations, in ms, of exactly the strips counted
+    /// by [`Self::strips`] (same predicate, same carve-out) -- the raw
+    /// row's `value`, GW2EI's `BuffRemoveAllEvent.RemovedDuration`, which
+    /// is also what the whole-fight
+    /// [`crate::analysis::support::SupportMetrics::strips_duration_ms`]
+    /// sums. Source for EI's `support[].boonStripDownContributionTime`
+    /// (`SupportPerAllyStatistics.cs`: `foeDownContributionTime =
+    /// Math.Min(foeDownContributionTime + brae.RemovedDuration,
+    /// log.LogData.LogDuration)`, summed over boons in
+    /// `SupportStatistics.cs`). Two deliberate differences from EI: the
+    /// window is this module's arcdps methodology, not EI's
+    /// `IsDownedBeforeNext90`; and this is the true sum, without EI's
+    /// per-boon clamp to the log duration -- consistent with the
+    /// whole-fight `strips_duration_ms`.
+    pub strips_duration_ms: u64,
     /// Sum of in-window movement-impairment amounts credited to the
     /// resolved impairer (pre-era-only; see `credit_window`'s
     /// movement-impairing branch).
@@ -120,6 +136,7 @@ impl ContributionMetrics {
         self.cc += other.cc;
         self.cc_duration_ms += other.cc_duration_ms;
         self.strips += other.strips;
+        self.strips_duration_ms += other.strips_duration_ms;
         self.movement_impairing += other.movement_impairing;
     }
 }
@@ -596,7 +613,11 @@ fn credit_window<'a>(
                     resolve_contributor(registry, e.dst_agent, e.dst_instid, e.dst_master_instid, e.time)
                 {
                     if !exclude_side.contains(&c) {
-                        out.entry(c).or_default().strips += 1;
+                        let entry = out.entry(c).or_default();
+                        entry.strips += 1;
+                        // `RemovedDuration` -- the same `value.max(0)`
+                        // `support::outgoing_boon_strips` reads.
+                        entry.strips_duration_ms += e.value.max(0) as u64;
                     }
                 }
             }
@@ -875,6 +896,66 @@ mod tests {
         let players = run(events, vec![1, 2], vec![9]);
         let attacker = players.iter().find(|p| p.agent_addr == 2).unwrap();
         assert_eq!(attacker.downs_contribution.strips, 1, "only the >1-stack removal counts as a strip");
+    }
+
+    /// A hostile boon `BUFFREMOVE_ALL` row (owner = `src`, remover = `dst`)
+    /// carrying `removed_ms` in `value` -- GW2EI's `RemovedDuration`.
+    fn strip_ev(time: u64, owner: u64, remover: u64, skillid: u32, stacks: u8, removed_ms: i32) -> RawEvent {
+        let mut e = base_event(time, owner, remover);
+        e.is_buffremove = buff_remove::ALL;
+        e.skillid = skillid;
+        e.result = stacks;
+        e.value = removed_ms;
+        e
+    }
+
+    /// `strips_duration_ms` is credited in the same branch as `strips`: an
+    /// in-window strip adds its removed duration (`value`), an
+    /// out-of-window one adds neither the count nor the duration.
+    #[test]
+    fn strips_duration_credited_only_in_window() {
+        use crate::analysis::buffs::QUICKNESS;
+        let events = vec![
+            health(0, 9, 10000),    // log_start = 0
+            strip_ev(1000, 9, 2, QUICKNESS, 1, 7000), // before the window floor (3000) -- excluded
+            health(5000, 9, 10000), // anchor: window floor = 3000
+            strip_ev(4000, 9, 2, QUICKNESS, 1, 2500), // in window
+            strip_ev(4500, 9, 2, QUICKNESS, 2, 1250), // in window
+            down(10000, 1, 9),
+        ];
+        let players = run(events, vec![1, 2], vec![9]);
+        let attacker = players.iter().find(|p| p.agent_addr == 2).unwrap();
+        assert_eq!(attacker.downs_contribution.strips, 2);
+        assert_eq!(attacker.downs_contribution.strips_duration_ms, 3750, "2500 + 1250; the 7000ms out-of-window strip is excluded");
+    }
+
+    /// The stability >1-stack carve-out gates the duration exactly as it
+    /// gates the count: a single-stack stability loss adds no duration.
+    #[test]
+    fn stability_single_stack_adds_no_strip_duration() {
+        let events = vec![
+            strip_ev(1000, 9, 2, STABILITY, 1, 4000),
+            strip_ev(2000, 9, 2, STABILITY, 2, 600),
+            down(5000, 1, 9),
+        ];
+        let players = run(events, vec![1, 2], vec![9]);
+        let attacker = players.iter().find(|p| p.agent_addr == 2).unwrap();
+        assert_eq!(attacker.downs_contribution.strips, 1);
+        assert_eq!(attacker.downs_contribution.strips_duration_ms, 600, "only the >1-stack removal's duration counts");
+    }
+
+    /// Incoming mirror: a hostile strip off a squad victim lands on the
+    /// victim's own `downed_by.strips_duration_ms`.
+    #[test]
+    fn strips_duration_aggregates_onto_downed_by() {
+        use crate::analysis::buffs::QUICKNESS;
+        let events = vec![
+            strip_ev(1000, 1, 9, QUICKNESS, 1, 900), // owner = squad 1, remover = enemy 9
+            down(5000, 9, 1),
+        ];
+        let players = run(events, vec![1], vec![9]);
+        assert_eq!(players[0].downed_by.strips, 1);
+        assert_eq!(players[0].downed_by.strips_duration_ms, 900);
     }
 
     /// A `BUFFREMOVE_ALL` of a non-boon skill id (not in `BOON_IDS`) must be

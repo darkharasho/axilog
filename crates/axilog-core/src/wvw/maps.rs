@@ -107,9 +107,11 @@
 //! Not a GW2EI constant table: GW2EI builds them by string concatenation in
 //! `WvWLogic.GetLogicName` (`"World vs World" + " - Eternal
 //! Battlegrounds"`, ...). The short forms below are what axilog has emitted
-//! as `encounter.map` since M2 Task 2 and are preserved verbatim; unknown
-//! ids keep falling back to the generic `"World vs World"` (see
-//! [`crate::wvw::map_name`]).
+//! as `encounter.map` since M2 Task 2 and are preserved verbatim. The two
+//! `MapIDs.cs` ids without geometry are named from [`NAME_ONLY_MAPS`]
+//! (their `MapIDs.cs` identifiers, spaced: `"Obsidian Sanctum"`,
+//! `"Armistice Bastion"`); unknown ids keep falling back to the generic
+//! `"World vs World"` (see [`crate::wvw::map_name`]).
 
 /// One WvW map's static combat-replay definition.
 ///
@@ -179,6 +181,25 @@ pub const WVW_MAPS: &[WvwMapDef] = &[
     },
 ];
 
+/// The `MapIDs.cs` WvW maps GW2EI names but has no combat-replay geometry
+/// or arena image for (see this module's doc comment), as
+/// `(map_id, encounter.map display name)`. Name-only on purpose: these ids
+/// must NOT enter [`WVW_MAPS`], or [`map_def`] would stop returning `None`
+/// for them and the replay would lose its bounding-box fallback.
+pub const NAME_ONLY_MAPS: &[(u32, &str)] = &[
+    (899, "Obsidian Sanctum"),
+    (1315, "Armistice Bastion"),
+];
+
+/// `encounter.map` display name for every WvW map id GW2EI's `MapIDs.cs`
+/// knows: [`WVW_MAPS`] first, then [`NAME_ONLY_MAPS`]. `None` for any other
+/// id (the caller supplies the generic fallback).
+pub fn map_display_name(map_id: u32) -> Option<&'static str> {
+    map_def(map_id).map(|d| d.name).or_else(|| {
+        NAME_ONLY_MAPS.iter().find(|&&(id, _)| id == map_id).map(|&(_, name)| name)
+    })
+}
+
 /// Look a map id up in [`WVW_MAPS`]. `None` for every id GW2EI routes to
 /// `GetCombatMapInternal`'s `default` branch (including Obsidian Sanctum
 /// and Armistice Bastion, which GW2EI names but has no image for) -- the
@@ -204,6 +225,16 @@ mod tests {
         assert!(map_def(1315).is_none(), "Armistice Bastion -> bounding box");
         assert!(map_def(0).is_none());
         assert!(map_def(1).is_none());
+    }
+
+    #[test]
+    fn name_only_maps_are_disjoint_from_the_geometry_table() {
+        for &(id, name) in NAME_ONLY_MAPS {
+            assert!(map_def(id).is_none(), "{id} must keep the bounding-box fallback");
+            assert_eq!(map_display_name(id), Some(name));
+        }
+        assert_eq!(map_display_name(38), Some("Eternal Battlegrounds"));
+        assert_eq!(map_display_name(0), None);
     }
 
     #[test]

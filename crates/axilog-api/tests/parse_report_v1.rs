@@ -103,3 +103,24 @@ fn received_series_ride_the_timeseries_gate() {
     }
     assert!(checked > 0, "fixture must exercise the healing extension");
 }
+
+/// Native output carries `strips_duration_ms` next to `strips` in both
+/// down-contribution directions, and it is nonzero exactly where `strips`
+/// is (every credited strip removes some duration on this fixture).
+#[test]
+fn down_contribution_carries_strips_duration() {
+    let r = parse_report_v1(&fixture(), &ParseOpts::default(), None).unwrap();
+    let v = serde_json::to_value(&r).unwrap();
+    let rows = v["blocks"]["contribution"]["by_entity"].as_object().expect("contribution rows");
+    let mut credited = 0;
+    for row in rows.values() {
+        for dir in ["downs_contribution", "downed_by"] {
+            let c = &row[dir];
+            let strips = c["strips"].as_u64().expect("strips");
+            let ms = c["strips_duration_ms"].as_u64().expect("strips_duration_ms present");
+            assert_eq!(strips == 0, ms == 0, "{dir}: {c}");
+            credited += strips;
+        }
+    }
+    assert!(credited > 0, "fixture must credit at least one in-window strip");
+}

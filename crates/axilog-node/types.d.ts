@@ -351,6 +351,12 @@ export interface ContributionOut {
   damage: number
   cc: number
   strips: number
+  /**
+   * Removed duration (ms) of the boons counted by `strips`; EI-JSON's
+   * `support[0].boonStripDownContributionTime` (in seconds) for the
+   * outgoing direction.
+   */
+  strips_duration_ms: number
   movement_impairing: number
 }
 
@@ -1984,6 +1990,12 @@ export interface ContributionRow {
   damage: number
   cc: number
   strips: number
+  /**
+   * Removed duration (ms) of the boons counted by `strips`; EI-JSON's
+   * `support[0].boonStripDownContributionTime` (in seconds) for the
+   * outgoing direction.
+   */
+  strips_duration_ms: number
   movement_impairing: number
 }
 

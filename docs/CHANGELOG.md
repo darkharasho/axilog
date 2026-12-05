@@ -14,6 +14,25 @@ output, all suites passing).
      heading and fails the Release job (AFTER npm publish) if it finds none. Work in
      progress may sit under `## Unreleased`, but that heading MUST become
      `## vX.Y.Z — YYYY-MM-DD` before the tag is pushed. -->
+## v1.24.0 — 2026-12-04
+
+### Added
+- **Strip duration in down contribution.** `blocks.contribution` rows
+  (`downs_contribution` and `downed_by`) gain `strips_duration_ms`: the
+  removed duration of the boons counted by `strips`, in the same window.
+  ei-json fills `support[0].boonStripDownContribution` and
+  `boonStripDownContributionTime` (seconds) from the outgoing row. Typings in
+  the Node (`types.d.ts`) and Python (`axilog.pyi`) SDKs.
+
+### Changed
+- `RESULTS_VERSION` is now 3: native and ei-json output gained the strip
+  duration fields, so results stored at version 2 are no longer served.
+- **WvW map names.** `encounter.map` (and the EI-JSON `fightName`) now names
+  Obsidian Sanctum (map id 899) and Armistice Bastion (1315), the two maps in
+  GW2EI's `MapIDs.cs` that have no replay arena, instead of the generic
+  `World vs World`. Replay geometry for them is unchanged (still the computed
+  bounding box, no `arena`).
+
 ## v1.23.0 — 2026-12-04
 
 ### Added

@@ -10,24 +10,24 @@ use axilog_api::{json_bytes, render, Outputs};
 use sha2::{Digest, Sha256};
 
 /// The `RESULTS_VERSION` that `EXPECTED` was generated at.
-const HASHED_AT: u32 = 2;
+const HASHED_AT: u32 = 3;
 
 /// (`.axlog` name, native sha256 hex, ei sha256 hex)
 const EXPECTED: &[(&str, &str, &str)] = &[
-    ("wvw-small.anon.axlog", "cd1babd967333b50c2441a3401ba2a1b5b7dab7f7a1e2ba03fbf4810cc82b01e", "896ac37cca2db66e79e249a9f014aa000a4f0d257b5dd32f7d625c17e101e101"),
-    ("fractal-kanaxai-wipe.anon.axlog", "77c3aac1dc38d00d88faff80d43026355edb8d9483b9774bb7618f4d071bd708", "606dc2130ed125ca1f1914ef34e32bca540804a84755cccfc518bae50a43a908"),
-    ("fractal-whispering-shadow-kill.anon.axlog", "6c6bac3eba708735807238b6f7d87b75e4861ce30c889b2d02450bc087818aa8", "fe30a4c46eb379a345835b345f9878c2603d4ac74a07e769944f982145c06dc9"),
-    ("golem-kitty-abort-1.anon.axlog", "83da7e1aec503e21575406229647f012ac6fa6edd7b556035b35c9a01493ecb9", "91e06ffa87bab7780667e06ab4df861343f6740f4885f6c769b10d47ffcc579a"),
-    ("golem-kitty-abort-2.anon.axlog", "1b520fab735866924d0cf8e0fc39a5beb49983473b62fd911c163db75147a854", "f7ed6280c3b75780fb0e5a70000c4312d2a651fb0fd5ef9dfff2c64d11357a63"),
-    ("golem-kitty-kill.anon.axlog", "a5e5326a163fabe84b57736f82e0eb815a2eb135666bd6442ecd320353222ae1", "8654ad88681b5134d8793f940d98a4140f63fea0b5be130f1a7da0ba36c5b52b"),
-    ("raid-w1-gorseval-kill.anon.axlog", "ebda436251e635277f580aefcc8190b77868adcdff0153682f8e58831694ed3c", "6d8c45a3098d4e6801fee85e7dd8dff76629f60d0c494e0a5128454aba4c433d"),
-    ("raid-w2-slothasor-kill.anon.axlog", "9284af66becc9dd8deb8ae4f23d090f662135c4fa74429084c82c15dc86fc466", "d2b0a29c51bbd5b1f5deb7f7e964a8f0a7ba7fc439e513b027abff089f07bebb"),
-    ("raid-w3-keep-construct-kill.anon.axlog", "eecf34828f3e5f8e5147c5cacd1d57e28fc7bb8348829b2870fd438e0b3d35ea", "52295c672baee1c75feac645542a63e6295708ca01d1b655fcfb2dbb043ce968"),
-    ("raid-w3-keep-construct-wipe.anon.axlog", "6a25c5cc7006edb8899e2d5a55d153c8a75b62935806e3aa6700a1a48dd8b118", "942bcb198712f59476b50d4534633419e3d3c757ffbe9de93e1e6fc0d0ea898a"),
-    ("raid-w3-xera-wipe.anon.axlog", "ef29b7074df9b25f2ab782432b286c4b32e8e7bdf27e5641c99111ace61fefa6", "8f4426db4d1ab2feda2a0e7ab66beae41f68c006341bf4d4472de7bb48cab59e"),
-    ("raid-w4-samarog-kill.anon.axlog", "b016ff8c10b6c2cc0c9f0cc8b03f787a134b7e13fba20b6f3c1d8531e4cc51ea", "20f9af9138505f2f8060c6932a833efa0e28b2c275f4afa33cf169d749843645"),
-    ("strike-boneskinner-kill.anon.axlog", "20247c0c7e7cb63f4a82aa2d7805c737f9ed4ee7add12d15d7ea0f425f6a624b", "023d513987446a6db96636b6911fe1061699994bb848cbe81154980c1001d6cb"),
-    ("strike-harvest-temple-wipe.anon.axlog", "0737dc2aebf66fdc1d11671ac2466bdb85e9983c25012f5fd97e9526151bb6c5", "1336e716244f328d6f619955fad45831adc90de607bbaecd8ac95bb9e73be5bf"),
+    ("wvw-small.anon.axlog", "829ef6e64f02a23e6f033632dc42021ce44e348444468603a6fdb3448601fabf", "0746f63ea2a361c7bdfdea0020c68e6ec82543538eb89a6a0468e066d1e4b160"),
+    ("fractal-kanaxai-wipe.anon.axlog", "f22f6e4ae1be29d5ce2cd4f09633ad08b9353d8afd948be56e146fdea295316e", "20b1d7e6e00eeb03a9f6387f438c3237494496da2a2437ea71881f5501c358ee"),
+    ("fractal-whispering-shadow-kill.anon.axlog", "0d1db36e2cca2936fd184840aedfb1e707725c778f95c39536fcda6d4cdc5b02", "5ea3c2a3ab85bb5e8158ca3ee634503761e1d540ef59d4fae55250a982b105f5"),
+    ("golem-kitty-abort-1.anon.axlog", "b86e8d199b7fea6fa467c74793e0e0af1b677b938b4e0ebea835a10805f627de", "18987965293f8037576ce60f48890d7cfcb5244d15d13691e0aa63a190cc4b3a"),
+    ("golem-kitty-abort-2.anon.axlog", "6730cf2c3891e7387498dafbd3eeae9407fc3cdc2216bd3d2ebe53c0b932e0d5", "c7c3c50e026cb743d33f8d7d34ffeb8d29d96d9f85507ae7c0ab327f43d533ab"),
+    ("golem-kitty-kill.anon.axlog", "bdff42bd0208e2b517abf08d5649cf31c0224700e4f432778f7b0a879027a8a4", "64598407bb74f84f88d44fc71a071ab5882abdabbb9b2041b4f03f7fa692c5f2"),
+    ("raid-w1-gorseval-kill.anon.axlog", "590730a9982f95351fc355ea272d4931249bbb0f00e36196f3bb5bf059c0875c", "ec129aff3d9da119c9d0b4ce81282ef27fb3e2c5db8a7f1e5e987c7132aa3a4b"),
+    ("raid-w2-slothasor-kill.anon.axlog", "a83902cc613b2bb3c8d9b8cff98add97a4576cf68f7a9135571c95e3381423d2", "68ed84954ef2301cd4b1eb1125aa8dc5c99c86f141fd7b1a7888745ddc95b382"),
+    ("raid-w3-keep-construct-kill.anon.axlog", "a99f7a3643587d5b86716973c20e1cd784ea68019ac5883814eee99fdb0b407b", "2eca69d98a35bfcc45a73defb267832ed5f09a17d11c0c0f0205fcc3243d1e53"),
+    ("raid-w3-keep-construct-wipe.anon.axlog", "a60ca1af3e19fffe4aaf2d9a9bef02393755090091059a98d177318853aef90d", "6f4987fb916f3ec553671d000bc7a7cf6214a91b4569ce2204917dd8d0658bdf"),
+    ("raid-w3-xera-wipe.anon.axlog", "5082bd91f16ccdf3dbd538fe893d522d0a9c71a533c00512fd8c5ca414733e8a", "c82a1e9bb858a1e54e0ad49440de8ba2cdf002d05f3aad95ecdabf54f1dda8d8"),
+    ("raid-w4-samarog-kill.anon.axlog", "51b8d3f28a2fef271a93d6d65dede5a697d6362cb0e86cc72a9b5d6ccc58186b", "66399eb74cb2483a83b2ccfa2c28d2896e57244b64dd850f2836b689489ee17c"),
+    ("strike-boneskinner-kill.anon.axlog", "165ae1656ff5c7fd7f78beeb2258e41b94fec2608be64788512d612c5f72800a", "3176e3ef53334d872424bec0741e873275b0b44681af20b570702828ed801dd8"),
+    ("strike-harvest-temple-wipe.anon.axlog", "501706df034017e281321e9978a718abd66b59acb35e7ebde869616c737172d5", "06fb434529ecc4b81c5d080d5daf2dacfa5783095200481ed3183a27ac04f335"),
 ];
 
 fn fixtures() -> Vec<std::path::PathBuf> {
