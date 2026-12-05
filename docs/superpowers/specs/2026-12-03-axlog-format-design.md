@@ -150,8 +150,8 @@ sections   ...
 | `SKIL` | Skill table: id and name | `.zevtc` skill table |
 | `EVNT` | Event columns, the exact content of `.zevtc` events | `.zevtc` event rows |
 | `SQAD` | Roster timeline: join, leave, subgroup, role, commander, ready check | squad guesses in axilog/axibridge |
-| `BUFS` | Not written. Reserved for the boon source skill per buff application. The game's buff-apply message (0x2e0), which axidps's capture fully decodes, has no source-skill field: the game builds the instance from the buff's own definition. Knowing which skill applied a boon needs reverse-engineering of the caller, not a new field read | (new) |
-| `REVV` | Not written. Hand revives (reviver, target, start, end, end site) are already in `EVNT` and reported as the native `revives` list. Reserved for causes `EVNT` lacks (banner, Illusion of Life, rally), which need DLL reverse-engineering not yet done | `reviveDerivation.ts` heuristics, via native `revives` |
+| `BUFS` | Not written. Reserved for the boon source skill per buff application. The game's buff-apply message (0x2e0), which axidps's capture fully decodes, has no source-skill field: the game builds the instance from the buff's own definition. Reverse-engineered (2026-12-05): that message is the only way the client ever creates a buff instance, so the client never learns the source skill and there is nothing to capture. Guessing from same-moment strikes matched exactly one skill for only 7–22% of boons, so it stays unwritten | (new) |
+| `REVV` | Not written. Hand revives (reviver, target, start, end, end site) are already in `EVNT` and reported as the native `revives` list. Reserved for causes `EVNT` lacks. Measured on 988 squad stand-ups in real axidps logs (2026-12-05): hand revive 14%, rally (an enemy the downed player damaged in the last 10 s went down or died within 300 ms before) about 20%, three or more getting up together 4%, and 62% with no cause visible in `EVNT`. Lead: the client receives a per-character behavior signal `BehaviorSrvSignalResurrect` with fields `signal`, `resurrectType`, `fromSnapshot` (schema beside `BehaviorSrvSignalDowned`/`Death`/`Damage`), so the cause appears to reach the client. Capturing it and learning what each `resurrectType` value means needs in-game testing | `reviveDerivation.ts` heuristics, via native `revives` |
 | `TRGT` | Recorder's target changes (protocol `Event::Target`) | (new; dropped today) |
 | `STAT` | Players' attributes over the fight: `CoreStats` (level plus 12) and `GearAttrs` (both equipment sets), per agent address, at fight start plus changes | (new; dropped today) |
 | `VIEW` | axidps live-meter view (today's `LogView`) | `.axilog` summary file |
@@ -207,8 +207,8 @@ Field details:
   has exactly one home.
   - `BUFS` would refer to `EVNT` rows by row index. It is not written: the buff-apply
     message (0x2e0) carries target, source, buff, instance, duration, level and active, and no
-    source skill. `BUFS` stays reserved, like `REVV`, until the caller that applies the buff
-    is reverse-engineered.
+    source skill, and it is the only way the client creates a buff instance (reverse-engineered
+    2026-12-05), so no capture can add one. `BUFS` stays reserved and unwritten.
   - darkharasho confirmed axidps will capture real team ids and agent stats; agent stats go
     in `STAT`.
   - `REVV` is not written. A hand revive's reviver, target, start, end and end site are
@@ -216,8 +216,14 @@ Field details:
     carries the duration and arcdps's end site (`result`). A `REVV` table would store those
     facts twice. axilog pairs them into the native `revives` list for `.zevtc` and `.axlog`
     alike. What only a new capture could add is why someone stood up without a hand revive
-    (banner, Illusion of Life, rally), and that needs DLL reverse-engineering that is not
-    done. `REVV` stays reserved for it.
+    (banner, Illusion of Life, signet, rally). Measured on 988 squad stand-ups in real
+    axidps logs: hand revive 14%, a rally-shaped kill about 20%, a mass stand-up 4%, and 62%
+    with nothing in `EVNT` that explains them. Lead for that capture: the client receives a
+    per-character behavior signal, `BehaviorSrvSignalResurrect`, whose schema has the fields
+    `signal`, `resurrectType` and `fromSnapshot` (it sits with `BehaviorSrvSignalDowned`,
+    `...Death` and `...Damage`). The type's values have no names in the binary, so mapping
+    them to banner / Illusion of Life / rally / hand revive needs a capture plus standing up
+    each way in game. `REVV` stays reserved for it.
   - If a capture isn't ready when the writer ships, its section is simply absent.
 - **`VIEW`**: today's `LogView`, gzip JSON, moved as-is (zstd JSON is fine too). Not
   redesigned here.
