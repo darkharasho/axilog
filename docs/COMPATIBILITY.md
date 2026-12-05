@@ -27,11 +27,11 @@ Run it after any axilog, axidps or AxiBridge release that changes a pin.
 
 | | axilog | .axlog container | stored results |
 |---|---|---|---|
-| axidps writes with | 1.23.0 (`ff28ba5`) | 1.3 | v2 |
+| axidps writes with | 1.26.0 (`1155f61`) | 1.3 | v5 |
 | AxiBridge reads with | 1.26.0 | 1.3 | v5 |
 | axilog main | 1.26.0 | | |
 
-- **DRIFT** (stored results): axidps stores results v2 (axilog 1.23.0), AxiBridge expects v5 (axilog 1.26.0): AxiBridge re-analyzes every fight instead of using them. Move axidps's axilog pin to v1.26.0.
+All checks pass: AxiBridge can open the `.axlog` files axidps writes and uses their stored results.
 
 ## Last 8 releases
 
@@ -39,6 +39,7 @@ Run it after any axilog, axidps or AxiBridge release that changes a pin.
 
 | axidps | axilog | .axlog container | stored results |
 |---|---|---|---|
+| v1.2.5 | 1.26.0 | 1.3 | v5 |
 | v1.2.4 | 1.23.0 | 1.3 | v2 |
 | v1.2.3 | 1.23.0 | 1.3 | v2 |
 | v1.2.2 | 1.23.0 | 1.3 | v2 |
@@ -46,7 +47,6 @@ Run it after any axilog, axidps or AxiBridge release that changes a pin.
 | v1.2.0 | 1.23.0 | 1.3 | v2 |
 | v1.1.7 | 1.18.0 | – | – |
 | v1.1.6 | 1.18.0 | – | – |
-| v1.1.5 | 1.18.0 | – | – |
 
 ### AxiBridge releases
 
