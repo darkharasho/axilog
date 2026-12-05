@@ -270,11 +270,12 @@ fn dedupe_enemy_players(players: &mut Vec<Player>, registry: &InstidRegistry) {
 // display name, the arena image URL and the combat-replay geometry can no
 // longer disagree about which id is which map. Same five ids, same five
 // strings, same fallback -- purely a de-duplication.
+//
+// GW2EI's `MapIDs.cs` also names Obsidian Sanctum (899) and Armistice
+// Bastion (1315), which have no replay geometry; their names come from
+// `maps::NAME_ONLY_MAPS` so `maps::map_def` still returns `None` for them.
 fn map_name(map_id: u32) -> &'static str {
-    match maps::map_def(map_id) {
-        Some(def) => def.name,
-        None => "World vs World",
-    }
+    maps::map_display_name(map_id).unwrap_or("World vs World")
 }
 
 // WvW team id → color, from a fixed id table (Task 2, M2).
@@ -2088,5 +2089,59 @@ mod eotm_teardown_tests {
         let (agent_team, _) = resolve_teams(&raw);
         assert_eq!(agent_team.get(&1).copied(), Some(9002));
         assert_eq!(agent_team.get(&2).copied(), Some(9001));
+    }
+}
+
+#[cfg(test)]
+mod map_name_tests {
+    use super::*;
+    use crate::evtc::RawHeader;
+    use crate::model::Encounter;
+
+    /// `encounter.map` after `apply` on a log whose only event is the
+    /// MAP_ID statechange carrying `map_id` in `src_agent`.
+    fn map_for(map_id: u32) -> String {
+        let raw = crate::evtc::RawLog {
+            header: RawHeader { build: "20260101".into(), revision: 1, boss_id: 1 },
+            agents: vec![], skills: vec![], guid_map: vec![],
+            events: vec![RawEvent { time: 0, src_agent: map_id as u64, dst_agent: 0, value: 0,
+                buff_dmg: 0, overstack: 0, skillid: 0, src_instid: 0, dst_instid: 0,
+                src_master_instid: 0, dst_master_instid: 0, iff: 0, buff: 0, result: 0,
+                is_activation: 0, is_buffremove: 0, is_ninety: 0, is_fifty: 0,
+                is_moving: 0, is_statechange: sc::MAP_ID, is_flanking: 0, is_shields: 0,
+                is_offcycle: 0, pad: 0 }],
+        };
+        let mut enc = Encounter { kind: "wvw".into(), pve: None, map: "".into(),
+            duration_ms: 0, build: "".into(), revision: 1, recorded_by: None,
+            teams: vec![], enemies: vec![], markers: vec![], ground_markers: vec![],
+            tick_rate: None, objectives: Vec::new(), started_at_unix: None,
+            log_start_ms: 0, map_id: None, players: vec![] };
+        apply(&mut enc, &raw);
+        assert_eq!(enc.map_id, Some(map_id));
+        enc.map
+    }
+
+    #[test]
+    fn every_gw2ei_wvw_map_id_has_a_name() {
+        assert_eq!(map_for(38), "Eternal Battlegrounds");
+        assert_eq!(map_for(95), "Green Alpine Borderlands");
+        assert_eq!(map_for(96), "Blue Alpine Borderlands");
+        assert_eq!(map_for(968), "Edge of the Mists");
+        assert_eq!(map_for(1099), "Red Desert Borderlands");
+        // Named by GW2EI's `MapIDs.cs` but without replay geometry.
+        assert_eq!(map_for(899), "Obsidian Sanctum");
+        assert_eq!(map_for(1315), "Armistice Bastion");
+    }
+
+    #[test]
+    fn named_maps_without_geometry_stay_out_of_the_geometry_table() {
+        assert!(maps::map_def(899).is_none());
+        assert!(maps::map_def(1315).is_none());
+    }
+
+    #[test]
+    fn unknown_map_ids_fall_back_to_world_vs_world() {
+        assert_eq!(map_for(0), "World vs World");
+        assert_eq!(map_for(1234), "World vs World");
     }
 }

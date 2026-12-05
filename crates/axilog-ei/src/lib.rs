@@ -3108,6 +3108,21 @@ mod tests {
         axilog_schema::v1::build_report_v1(&enc, &m, &legacy, "0.1.0", None, passes)
     }
 
+    /// `fightName` is `"Detailed WvW - " + encounter.map` for WvW, so the
+    /// two GW2EI `MapIDs.cs` maps without replay geometry (Obsidian
+    /// Sanctum, Armistice Bastion) carry their names into it too.
+    #[test]
+    fn wvw_fight_name_follows_the_encounter_map_name() {
+        for map in ["Eternal Battlegrounds", "Obsidian Sanctum", "Armistice Bastion"] {
+            let (mut enc, m) = sample_inputs();
+            enc.map = map.into();
+            let legacy = axilog_schema::build_report(&enc, &m, "0.1.0", None, None, false, false, false, None);
+            let v1 = axilog_schema::v1::build_report_v1(&enc, &m, &legacy, "0.1.0", None, &Default::default());
+            let v = to_ei_json(&v1, None);
+            assert_eq!(v["fightName"], format!("Detailed WvW - {map}"));
+        }
+    }
+
     #[test]
     fn maps_core_ei_fields() {
         let v = to_ei_json(&sample_report_v1(), None);

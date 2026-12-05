@@ -1104,6 +1104,10 @@ share a coordinate space, and `bounds` must not be used as if they did.
 consumers joining against their own per-map assets (tile sets, objective
 catalogs, landmark tables). It is present with or without `--replay`; match
 on it rather than on the `encounter.map` display string, which is prose.
+`encounter.map` names every WvW map id GW2EI's `MapIDs.cs` lists — the five
+arena maps above plus Obsidian Sanctum (899) and Armistice Bastion (1315),
+which have a name but no `arena` — and reads `World vs World` for any other
+id.
 
 ```json
 {

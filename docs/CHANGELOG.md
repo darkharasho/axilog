@@ -14,6 +14,15 @@ output, all suites passing).
      heading and fails the Release job (AFTER npm publish) if it finds none. Work in
      progress may sit under `## Unreleased`, but that heading MUST become
      `## vX.Y.Z — YYYY-MM-DD` before the tag is pushed. -->
+## Unreleased
+
+### Changed
+- **WvW map names.** `encounter.map` (and the EI-JSON `fightName`) now names
+  Obsidian Sanctum (map id 899) and Armistice Bastion (1315), the two maps in
+  GW2EI's `MapIDs.cs` that have no replay arena, instead of the generic
+  `World vs World`. Replay geometry for them is unchanged (still the computed
+  bounding box, no `arena`).
+
 ## v1.23.0 — 2026-12-04
 
 ### Added
