@@ -14,7 +14,7 @@ output, all suites passing).
      heading and fails the Release job (AFTER npm publish) if it finds none. Work in
      progress may sit under `## Unreleased`, but that heading MUST become
      `## vX.Y.Z — YYYY-MM-DD` before the tag is pushed. -->
-## Unreleased
+## v1.24.0 — 2026-12-04
 
 ### Added
 - **Strip duration in down contribution.** `blocks.contribution` rows
