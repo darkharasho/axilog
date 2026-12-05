@@ -760,7 +760,7 @@ mod tests {
     }
 
     fn player(addr: u64) -> Player {
-        Player {
+        Player { team_id: None,
             agent_addr: addr,
             account: ":A.1".into(),
             character: "Alice".into(),
@@ -1146,11 +1146,11 @@ mod tests {
     fn only_enemy_players_get_tracks_not_npcs_or_gadgets() {
         let enc = Encounter {
             enemies: vec![
-                Enemy { id: 9, instid: 0, name: "Enemy Player".into(), team: "blue".into(),
+                Enemy { team_id: None, id: 9, instid: 0, name: "Enemy Player".into(), team: "blue".into(),
                     is_player: true, marker: None,
                     profession: Some("Necromancer".into()), elite_spec: Some("Reaper".into()),
                     agent_addrs: vec![9] },
-                Enemy { id: 10, instid: 0, name: "Sentry".into(), team: "blue".into(),
+                Enemy { team_id: None, id: 10, instid: 0, name: "Sentry".into(), team: "blue".into(),
                     is_player: false, marker: None, profession: None, elite_spec: None,
                     agent_addrs: vec![10] },
             ],
@@ -1169,7 +1169,7 @@ mod tests {
     #[test]
     fn enemy_commander_tag_marker_sets_commander_flag() {
         let enc = Encounter {
-            enemies: vec![Enemy {
+            enemies: vec![Enemy { team_id: None,
                 id: 9, instid: 0, name: "Foe".into(), team: "blue".into(), is_player: true,
                 marker: Some("red-commander".into()),
                 profession: Some("Necromancer".into()), elite_spec: Some("Reaper".into()),

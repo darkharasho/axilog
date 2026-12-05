@@ -717,7 +717,7 @@ mod tests {
     /// A genuine `Encounter::players` entry for `addr`, with a real squad
     /// subgroup (1-8) -- the shape `real_players` in `apply` requires.
     fn enc_player(addr: u64) -> Player {
-        Player {
+        Player { team_id: None,
             agent_addr: addr, account: format!(":P{addr}.0001"), character: format!("P{addr}"),
             profession: "Thief".into(), elite_spec: "".into(), team: "red".into(), subgroup: 1,
             in_squad: true, commander: false, marker: None, commander_tag: None, guild_id: None,
@@ -732,7 +732,7 @@ mod tests {
     /// valid cross-cleanse RECIPIENT, but still eligible as a REMOVER/
     /// self-cleanser -- see `apply`'s doc comment for the asymmetry).
     fn enc_fake_pet_player(addr: u64) -> Player {
-        Player {
+        Player { team_id: None,
             agent_addr: addr, account: "".into(), character: "Evoker".into(),
             profession: "Elementalist".into(), elite_spec: "".into(), team: "red".into(),
             subgroup: 0, in_squad: true, commander: false, marker: None, commander_tag: None, guild_id: None,
@@ -1122,7 +1122,7 @@ mod era_equivalence {
     }
 
     fn enc_player(addr: u64) -> Player {
-        Player {
+        Player { team_id: None,
             agent_addr: addr, account: format!(":P{addr}.0001"), character: format!("P{addr}"),
             profession: "Thief".into(), elite_spec: "".into(), team: "red".into(), subgroup: 1,
             in_squad: true, commander: false, marker: None, commander_tag: None, guild_id: None,

@@ -591,7 +591,7 @@ mod tests {
             // entity and be dropped -- silently losing every CC taken after
             // the relog.
             use crate::model::{Encounter, Player};
-            let player = Player {
+            let player = Player { team_id: None,
                 agent_addr: 1,
                 account: "a.1".into(),
                 character: "".into(),

@@ -849,7 +849,7 @@ mod tests {
     /// assumption (`all_reps`) silently drifting from `Player.agent_addr`.
     #[test]
     fn all_reps_matches_player_agent_addr_convention() {
-        let player = Player {
+        let player = Player { team_id: None,
             agent_addr: 1, account: ":A.1".into(), character: "A".into(),
             profession: "Thief".into(), elite_spec: "".into(), team: "red".into(),
             subgroup: 1, in_squad: true, commander: false, marker: None, commander_tag: None, guild_id: None,

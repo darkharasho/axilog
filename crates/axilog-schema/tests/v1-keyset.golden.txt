@@ -543,6 +543,7 @@ entities[].profession
 entities[].role
 entities[].subgroup
 entities[].team
+entities[].team_id
 revives
 revives[].end_ms
 revives[].outcome

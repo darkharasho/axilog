@@ -136,6 +136,7 @@ fn merge_rows_sharing_an_agent_addr(players: &mut Vec<Player>) {
                 if dst.profession.is_empty() { dst.profession = p.profession; }
                 if dst.elite_spec.is_empty() { dst.elite_spec = p.elite_spec; }
                 if dst.team.is_empty() { dst.team = p.team; }
+                if dst.team_id.is_none() { dst.team_id = p.team_id; }
                 if dst.subgroup == 0 { dst.subgroup = p.subgroup; }
                 dst.in_squad |= p.in_squad;
                 dst.commander |= p.commander;
@@ -302,6 +303,12 @@ fn map_name(map_id: u32) -> &'static str {
 const RED_TEAM_IDS: &[u32] = &[697, 705, 706, 707, 882, 885, 886, 2520, 2543];
 const GREEN_TEAM_IDS: &[u32] = &[39, 2739, 2741, 2752, 2763, 2767];
 const BLUE_TEAM_IDS: &[u32] = &[432, 433, 1277, 1282, 1989];
+
+/// A raw arcdps team id as entities carry it: team 0 is "no team", so it
+/// is `None`, the same as an agent with no team statechange at all.
+fn team_id_of(team_id: Option<u32>) -> Option<u32> {
+    team_id.filter(|&t| t != 0)
+}
 
 fn team_color(team_id: u32) -> String {
     if RED_TEAM_IDS.contains(&team_id) {
@@ -856,7 +863,7 @@ pub fn apply(enc: &mut Encounter, raw: &RawLog) {
     dedupe_enemy_players(&mut enemy_players, &instids);
     for p in enemy_players {
         let team = agent_team.get(&p.agent_addr).map(|&t| team_color_with(t, dynamic.as_ref())).unwrap_or_default();
-        enc.enemies.push(Enemy {
+        enc.enemies.push(Enemy { team_id: team_id_of(agent_team.get(&p.agent_addr).copied()),
             id: p.agent_addr,
             instid: 0,
             name: p.character,
@@ -947,12 +954,22 @@ pub fn apply(enc: &mut Encounter, raw: &RawLog) {
         // would put a squad member on no team at all, which every consumer
         // that groups or colours by team reads as an enemy again.
         if colour_from_recorder.contains(&p.agent_addr) {
-            if let Some(color) = friendly_color.as_ref() { p.team = color.clone(); continue; }
+            if let Some(color) = friendly_color.as_ref() {
+                p.team = color.clone();
+                p.team_id = team_id_of(friendly_team);
+                continue;
+            }
         }
-        if let Some(&t) = agent_team.get(&p.agent_addr) { p.team = team_color_with(t, dynamic.as_ref()); }
+        if let Some(&t) = agent_team.get(&p.agent_addr) {
+            p.team = team_color_with(t, dynamic.as_ref());
+            p.team_id = team_id_of(Some(t));
+        }
     }
     for en in &mut enc.enemies {
-        if let Some(&t) = agent_team.get(&en.id) { en.team = team_color_with(t, dynamic.as_ref()); }
+        if let Some(&t) = agent_team.get(&en.id) {
+            en.team = team_color_with(t, dynamic.as_ref());
+            en.team_id = team_id_of(Some(t));
+        }
     }
     if let Some(addr) = recorded_by {
         if let Some(p) = enc.players.iter().find(|p| p.agent_addr == addr) {
@@ -1018,7 +1035,7 @@ mod tests {
     use crate::model::{Encounter, Player};
     use crate::evtc::{RawAgent, RawHeader};
     fn player(addr: u64, acc: &str) -> Player {
-        Player { agent_addr: addr, account: acc.into(), character: "C".into(),
+        Player { team_id: None, agent_addr: addr, account: acc.into(), character: "C".into(),
             profession: "Thief".into(), elite_spec: "".into(), team: "".into(),
             subgroup: 1, in_squad: true, commander: false, marker: None, commander_tag: None, guild_id: None,
             agent_addrs: vec![addr] }
@@ -1662,7 +1679,7 @@ mod eotm_teardown_tests {
     }
 
     fn player(addr: u64) -> Player {
-        Player { agent_addr: addr, account: format!("A{addr}"), character: "C".into(),
+        Player { team_id: None, agent_addr: addr, account: format!("A{addr}"), character: "C".into(),
             profession: "Thief".into(), elite_spec: "".into(), team: "".into(),
             subgroup: 1, in_squad: true, commander: false, marker: None,
             commander_tag: None, guild_id: None, agent_addrs: vec![addr] }

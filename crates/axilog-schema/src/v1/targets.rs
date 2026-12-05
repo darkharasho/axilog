@@ -131,7 +131,7 @@ mod tests {
     fn relogged_addresses_fold_onto_one_entity() {
         use crate::v1::entities::Role;
         use axilog_core::model::Player;
-        let player = |addr: u64, addrs: Vec<u64>| Player {
+        let player = |addr: u64, addrs: Vec<u64>| Player { team_id: None,
             agent_addr: addr,
             account: format!(":P{addr}.1"),
             character: format!("C{addr}"),
@@ -153,7 +153,7 @@ mod tests {
             enemies: vec![], markers: vec![], ground_markers: vec![],
             tick_rate: None, objectives: Vec::new(), started_at_unix: None, log_start_ms: 0, map_id: None,
         };
-        let entity = |id: u32, agent_addr: u64| EntityOut {
+        let entity = |id: u32, agent_addr: u64| EntityOut { team_id: None,
             id, role: Role::Squad, account: None, character: None, name: None, profession: None, elite_spec: None,
             team: "red".into(), subgroup: None, commander: None, guild_id: None, marker: None,
             agent_addr, instid: None, combat_participant: true,

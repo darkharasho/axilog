@@ -263,7 +263,7 @@ mod tests {
     }
 
     fn enc_player(addr: u64) -> Player {
-        Player {
+        Player { team_id: None,
             agent_addr: addr, account: format!(":P{addr}.0001"), character: format!("P{addr}"),
             profession: "Thief".into(), elite_spec: "".into(), team: "red".into(), subgroup: 1,
             in_squad: true, commander: false, marker: None, commander_tag: None, guild_id: None,

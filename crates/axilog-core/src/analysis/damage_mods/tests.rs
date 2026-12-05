@@ -37,7 +37,7 @@ fn raw(events: Vec<RawEvent>, build: &str) -> RawLog {
 }
 
 fn player(addr: u64) -> Player {
-    Player {
+    Player { team_id: None,
         agent_addr: addr,
         account: format!(":P{addr}.0001"),
         character: format!("P{addr}"),
@@ -54,7 +54,7 @@ fn player(addr: u64) -> Player {
 }
 
 fn enemy(addr: u64) -> Enemy {
-    Enemy {
+    Enemy { team_id: None,
         id: addr,
         instid: addr as u16,
         name: format!("E{addr}"),

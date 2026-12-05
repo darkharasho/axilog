@@ -571,7 +571,7 @@ mod tests {
     }
 
     fn player(addr: u64, character: &str, in_squad: bool, tag: Option<Vec<(u64, u64)>>) -> Player {
-        Player {
+        Player { team_id: None,
             agent_addr: addr,
             account: format!(":{character}.1"),
             character: character.into(),
@@ -979,7 +979,7 @@ mod tests {
         let bravo = track_x(3, "Bravo", &[(0, 1.0e20)]);
         let charlie = track_x(4, "Charlie", &[(0, 1.0)]);
         let replay = replay_of(vec![actor, alpha, bravo, charlie]);
-        let mk = |addr: u64, character: &str, subgroup: u8| Player {
+        let mk = |addr: u64, character: &str, subgroup: u8| Player { team_id: None,
             agent_addr: addr,
             account: format!(":{character}.1"),
             character: character.into(),

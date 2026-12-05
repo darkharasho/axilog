@@ -6,6 +6,10 @@ pub enum AgentKind { Player, Npc, Gadget }
 #[derive(Debug, Clone)]
 pub struct Player { pub agent_addr: u64, pub account: String, pub character: String,
     pub profession: String, pub elite_spec: String, pub team: String,
+    /// The raw arcdps WvW team id behind [`Self::team`], when the log
+    /// recorded one. Two teams the colour table cannot place both read
+    /// `team == "unknown"`; this keeps them apart, and apart from no team.
+    pub team_id: Option<u32>,
     pub subgroup: u8, pub in_squad: bool, pub commander: bool,
     /// The player's current squad marker (Task 7, M2 -- `CBTS_MARKER`), by
     /// resolved name (e.g. `"arrow"`) or, when the marker's GUID isn't one
@@ -43,7 +47,11 @@ pub struct Player { pub agent_addr: u64, pub account: String, pub character: Str
     pub agent_addrs: Vec<u64> }
 #[derive(Debug, Clone)]
 pub struct Enemy { pub id: u64, pub instid: u16, pub name: String,
-    pub team: String, pub is_player: bool,
+    pub team: String,
+    /// The raw arcdps WvW team id behind [`Self::team`]; see
+    /// [`Player::team_id`].
+    pub team_id: Option<u32>,
+    pub is_player: bool,
     /// The enemy's current squad marker, mirroring `Player::marker` (Task
     /// 7, M2). Enemy commanders don't get a `commander_tag` breakdown --
     /// only `Player` does, per the Task 7 brief.
@@ -430,7 +438,7 @@ pub fn resolve(raw: &RawLog) -> Encounter {
                 let (character, raw_account, sub) = a.name_parts();
                 let account = normalize_account(&raw_account);
                 let (profession, elite_spec) = profession_name(a.prof, a.is_elite);
-                players.push(Player {
+                players.push(Player { team_id: None,
                     agent_addr: a.addr, account, character, profession, elite_spec,
                     team: String::new(), subgroup: sub.unwrap_or(0),
                     // GW2 squad subgroups are 1-15, so a friendly player
@@ -456,7 +464,7 @@ pub fn resolve(raw: &RawLog) -> Encounter {
                 // `agent_kind` classifies them as `AgentKind::Player` above,
                 // and `wvw::apply` is what later moves them into `enemies`
                 // (carrying their profession with them).
-                enemies.push(Enemy { id: a.addr, instid: 0, name,
+                enemies.push(Enemy { team_id: None, id: a.addr, instid: 0, name,
                     team: String::new(), is_player: false, marker: None,
                     profession: None, elite_spec: None,
                     agent_addrs: vec![a.addr] });

@@ -419,7 +419,7 @@ mod tests {
     }
 
     fn player(addr: u64, account: &str) -> Player {
-        Player {
+        Player { team_id: None,
             agent_addr: addr, account: account.into(), character: account.into(),
             profession: "Guardian".into(), elite_spec: String::new(), team: "red".into(),
             subgroup: 1, in_squad: true, commander: false, marker: None,

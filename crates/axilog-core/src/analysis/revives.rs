@@ -229,7 +229,7 @@ mod tests {
     }
 
     fn player(addr: u64) -> Player {
-        Player {
+        Player { team_id: None,
             agent_addr: addr,
             account: format!(":P{addr}.1"),
             character: format!("C{addr}"),

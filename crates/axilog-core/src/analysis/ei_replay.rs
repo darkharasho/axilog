@@ -2241,7 +2241,7 @@ mod tests {
     }
 
     fn player(addr: u64, name: &str) -> Player {
-        Player {
+        Player { team_id: None,
             agent_addr: addr,
             account: format!(":{name}.1"),
             character: name.into(),
@@ -2334,7 +2334,7 @@ mod tests {
     fn auto_replay_drops_coordinates_when_no_transform_can_be_derived() {
         let enc = enc_with(
             vec![],
-            vec![Enemy {
+            vec![Enemy { team_id: None,
                 id: 9, instid: 0, name: "Foe".into(), team: "blue".into(),
                 is_player: true, marker: None,
                 profession: Some("Necromancer".into()), elite_spec: Some("Reaper".into()),
@@ -2410,11 +2410,11 @@ mod tests {
         let enc = enc_with(
             vec![],
             vec![
-                Enemy { id: 9, instid: 0, name: "Foe".into(), team: "blue".into(),
+                Enemy { team_id: None, id: 9, instid: 0, name: "Foe".into(), team: "blue".into(),
                     is_player: true, marker: None,
                     profession: Some("Necromancer".into()), elite_spec: Some("Reaper".into()),
                     agent_addrs: vec![9] },
-                Enemy { id: 10, instid: 0, name: "Sentry".into(), team: "blue".into(),
+                Enemy { team_id: None, id: 10, instid: 0, name: "Sentry".into(), team: "blue".into(),
                     is_player: false, marker: None, profession: None, elite_spec: None,
                     agent_addrs: vec![10] },
             ],
@@ -2499,7 +2499,7 @@ mod tests {
     fn enemy_player_without_position_events_gets_no_sentinel_track() {
         let enc = enc_with(
             vec![],
-            vec![Enemy {
+            vec![Enemy { team_id: None,
                 id: 9, instid: 0, name: "Foe".into(), team: "blue".into(),
                 is_player: true, marker: None,
                 profession: Some("Necromancer".into()), elite_spec: Some("Reaper".into()),

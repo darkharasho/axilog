@@ -56,7 +56,7 @@ mod tests {
     use axilog_core::analysis::revives::Outcome;
 
     fn entity(id: u32, role: Role, agent_addr: u64) -> EntityOut {
-        EntityOut {
+        EntityOut { team_id: None,
             id, role, account: None, character: None, name: None, profession: None, elite_spec: None,
             team: "red".into(), subgroup: None, commander: None, guild_id: None, marker: None,
             agent_addr, instid: None, combat_participant: true,

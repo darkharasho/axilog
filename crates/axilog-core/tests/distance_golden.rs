@@ -231,7 +231,7 @@ fn distance_semantics_match_ei_exactly() {
             dead_intervals: intervals(&cr["dead"]),
             dc_intervals: intervals(&cr["dc"]),
         });
-        players.push(Player {
+        players.push(Player { team_id: None,
             agent_addr: addr,
             account: format!("a{i}"),
             // `players[]` is already in GW2EI's own `PlayerList` order
