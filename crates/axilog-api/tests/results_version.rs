@@ -10,7 +10,7 @@ use axilog_api::{json_bytes, render, Outputs};
 use sha2::{Digest, Sha256};
 
 /// The `RESULTS_VERSION` that `EXPECTED` was generated at.
-const HASHED_AT: u32 = 3;
+const HASHED_AT: u32 = 4;
 
 /// (`.axlog` name, native sha256 hex, ei sha256 hex)
 const EXPECTED: &[(&str, &str, &str)] = &[
@@ -23,10 +23,10 @@ const EXPECTED: &[(&str, &str, &str)] = &[
     ("raid-w1-gorseval-kill.anon.axlog", "590730a9982f95351fc355ea272d4931249bbb0f00e36196f3bb5bf059c0875c", "ec129aff3d9da119c9d0b4ce81282ef27fb3e2c5db8a7f1e5e987c7132aa3a4b"),
     ("raid-w2-slothasor-kill.anon.axlog", "a83902cc613b2bb3c8d9b8cff98add97a4576cf68f7a9135571c95e3381423d2", "68ed84954ef2301cd4b1eb1125aa8dc5c99c86f141fd7b1a7888745ddc95b382"),
     ("raid-w3-keep-construct-kill.anon.axlog", "a99f7a3643587d5b86716973c20e1cd784ea68019ac5883814eee99fdb0b407b", "2eca69d98a35bfcc45a73defb267832ed5f09a17d11c0c0f0205fcc3243d1e53"),
-    ("raid-w3-keep-construct-wipe.anon.axlog", "a60ca1af3e19fffe4aaf2d9a9bef02393755090091059a98d177318853aef90d", "6f4987fb916f3ec553671d000bc7a7cf6214a91b4569ce2204917dd8d0658bdf"),
-    ("raid-w3-xera-wipe.anon.axlog", "5082bd91f16ccdf3dbd538fe893d522d0a9c71a533c00512fd8c5ca414733e8a", "c82a1e9bb858a1e54e0ad49440de8ba2cdf002d05f3aad95ecdabf54f1dda8d8"),
-    ("raid-w4-samarog-kill.anon.axlog", "51b8d3f28a2fef271a93d6d65dede5a697d6362cb0e86cc72a9b5d6ccc58186b", "66399eb74cb2483a83b2ccfa2c28d2896e57244b64dd850f2836b689489ee17c"),
-    ("strike-boneskinner-kill.anon.axlog", "165ae1656ff5c7fd7f78beeb2258e41b94fec2608be64788512d612c5f72800a", "3176e3ef53334d872424bec0741e873275b0b44681af20b570702828ed801dd8"),
+    ("raid-w3-keep-construct-wipe.anon.axlog", "05f2b5111a7b3f3872a86a6f1bf680f1ca6d9ab3767269204431cc70c460a8c8", "fb53b2bb103bc1cf5d3451e7f2b9b5d66d1b8a613a9b9e0d43ebac77cf6a2812"),
+    ("raid-w3-xera-wipe.anon.axlog", "56b97970268a78668b37f2dbf5c8c1b81381166c4af4ab928809bae3c44ecaf9", "da0a83681c36d77d3a744f95ecf7472fc044265bd85e8d834f202eb9251c99a1"),
+    ("raid-w4-samarog-kill.anon.axlog", "bf23ad41407f253d752801e656eea790cfa6d31690314ccf5172816d1618186e", "9ae266d58a1e5453df33a658942d789c374eb46e6d11619771be43ca33d3442a"),
+    ("strike-boneskinner-kill.anon.axlog", "99921785841501f790918aec1170f0a97e61983c6c8a4410c489f9ac71f26998", "4949d86136eeae3a4e03739dba57e724ae301e7fca5d39c2c53b7bb0034936b7"),
     ("strike-harvest-temple-wipe.anon.axlog", "501706df034017e281321e9978a718abd66b59acb35e7ebde869616c737172d5", "06fb434529ecc4b81c5d080d5daf2dacfa5783095200481ed3183a27ac04f335"),
 ];
 

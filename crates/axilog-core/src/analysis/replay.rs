@@ -30,7 +30,9 @@
 //! `CBTS_CHANGEDOWN` (5, `sc::CHANGE_DOWN`) opens a down interval;
 //! `CBTS_CHANGEDEAD` (4, `sc::CHANGE_DEAD`) closes an open down interval and
 //! opens a dead interval; `CBTS_CHANGEUP` (3, `sc::CHANGE_UP`) closes
-//! whichever interval (down or dead) is currently open. Verified end-to-end
+//! whichever interval (down or dead) is currently open. A dead interval
+//! still open at the end of the log closes at the agent's last event (see
+//! `build_intervals`). Verified end-to-end
 //! against BOTH golden fixtures by reproducing GW2EI's own exported
 //! `combatReplayData.down`/`.dead` arrays exactly:
 //! - `fixtures/local/wvw-postrework.zevtc` vs
@@ -588,6 +590,10 @@ pub fn build_activity_intervals(raw: &RawLog, enc: &Encounter) -> Vec<ActivityIn
 /// left unclosed rather than clamped to the log's last event time: the
 /// caller already knows the log duration, and a clamped interval would be
 /// indistinguishable from a real one that happened to end exactly there.
+/// The same goes for an open down interval. A DEAD interval still open at
+/// the end is the exception: it closes at the agent's last event of any
+/// kind, as GW2EI records it, because a death nobody got up from (killed
+/// then despawned, or dead when the log ends) is still a death.
 fn build_intervals(
     raw: &RawLog,
     t0: u64,
@@ -598,10 +604,14 @@ fn build_intervals(
         Down,
         Dead,
     }
+    // This agent's last event of ANY kind (GW2EI's `LastAware`): the close
+    // for a death still open when the log ends (follow-up 22).
+    let mut last_aware = 0u64;
     let mut events: Vec<(u64, u8)> = raw
         .events
         .iter()
         .filter(|e| addr_set.contains(&e.src_agent))
+        .inspect(|e| last_aware = last_aware.max(e.time.saturating_sub(t0)))
         .filter(|e| {
             matches!(
                 e.is_statechange,
@@ -620,11 +630,21 @@ fn build_intervals(
     for (t, kind) in events {
         match kind {
             sc::CHANGE_DOWN => {
+                // Downed again while a death is open: the agent got up
+                // without a `CHANGE_UP` of its own, so the death ends here
+                // (GW2EI's `[dead_t, next_status_t]`). Overwriting the slot
+                // used to drop that death.
+                if let Some((Kind::Dead, start)) = open {
+                    dead_intervals.push(Interval { start_ms: start, end_ms: t });
+                }
                 open = Some((Kind::Down, t));
             }
             sc::CHANGE_DEAD => {
-                if let Some((Kind::Down, start)) = open {
-                    down_intervals.push(Interval { start_ms: start, end_ms: t });
+                match open {
+                    Some((Kind::Down, start)) => down_intervals.push(Interval { start_ms: start, end_ms: t }),
+                    // A second death with no `CHANGE_UP` between: two deaths.
+                    Some((Kind::Dead, start)) => dead_intervals.push(Interval { start_ms: start, end_ms: t }),
+                    None => {}
                 }
                 open = Some((Kind::Dead, t));
             }
@@ -648,6 +668,13 @@ fn build_intervals(
             }
             _ => unreachable!(),
         }
+    }
+    // A death nobody got up from -- killed then despawned, or still dead at
+    // the end -- is still a death: GW2EI's `FillStatus` keeps it as
+    // `[dead_t, LastAware]`. Dropping it undercounted enemy kills in 58 of
+    // 184 real fights. An open DOWN interval is still dropped.
+    if let Some((Kind::Dead, start)) = open {
+        dead_intervals.push(Interval { start_ms: start, end_ms: last_aware.max(start) });
     }
     (down_intervals, dead_intervals, dc_intervals)
 }
@@ -917,11 +944,9 @@ mod tests {
         assert!(dead.is_empty());
     }
 
-    /// An interval left open at the end of the log (never revived/died in
-    /// the recording -- e.g. the fight ends mid-down) is simply dropped,
-    /// not emitted half-open -- matches this module's documented half-open
-    /// `[start, end)` `Interval` contract (an interval needs a real closing
-    /// event).
+    /// A DOWN interval left open at the end of the log (the fight ends
+    /// mid-down) is simply dropped, not emitted half-open -- an interval
+    /// needs a real closing event. Dead is the exception, below.
     #[test]
     fn unclosed_interval_at_log_end_is_dropped() {
         let raw = raw_from(vec![state_event(1_000, 4, sc::CHANGE_DOWN)]);
@@ -929,6 +954,76 @@ mod tests {
         let (down, dead, _dc) = build_intervals(&raw, 0, &addrs);
         assert!(down.is_empty());
         assert!(dead.is_empty());
+    }
+
+    /// Follow-up 22: a death nobody gets up from is still a death. A dead
+    /// interval still open when the log ends closes at the agent's last
+    /// event of any kind (GW2EI's `LastAware`), as GW2EI's
+    /// `SingleActorStatusHelper.FillStatus` records it.
+    #[test]
+    fn dead_still_open_at_log_end_closes_at_last_aware() {
+        let raw = raw_from(vec![
+            state_event(1_000, 4, sc::CHANGE_DOWN),
+            state_event(2_000, 4, sc::CHANGE_DEAD),
+            pos_event(2_500, 4, 0.0, 0.0, 0.0),
+            state_event(9_000, 5, sc::CHANGE_UP), // another agent: not 4's last event
+        ]);
+        let addrs: BTreeSet<u64> = [4].into_iter().collect();
+        let (down, dead, _dc) = build_intervals(&raw, 0, &addrs);
+        assert_eq!(down, vec![Interval { start_ms: 1_000, end_ms: 2_000 }]);
+        assert_eq!(dead, vec![Interval { start_ms: 2_000, end_ms: 2_500 }]);
+    }
+
+    /// The commonest enemy case: killed, then despawned, never seen again.
+    /// The death is kept, and the despawn still opens its own `dc` window
+    /// (left unclosed, so dropped, per `unclosed_dc_interval_at_log_end_is_dropped`).
+    #[test]
+    fn dead_then_despawn_keeps_the_death() {
+        let raw = raw_from(vec![
+            state_event(2_000, 4, sc::CHANGE_DEAD),
+            state_event(3_000, 4, sc::DESPAWN),
+        ]);
+        let addrs: BTreeSet<u64> = [4].into_iter().collect();
+        let (_down, dead, dc) = build_intervals(&raw, 0, &addrs);
+        assert_eq!(dead, vec![Interval { start_ms: 2_000, end_ms: 3_000 }]);
+        assert!(dc.is_empty());
+    }
+
+    /// A `CHANGE_DOWN` or second `CHANGE_DEAD` while a death is open ends
+    /// that death (the agent was up again without a `CHANGE_UP` of its
+    /// own) instead of silently replacing it.
+    #[test]
+    fn new_down_or_death_closes_an_open_death() {
+        let raw = raw_from(vec![
+            state_event(1_000, 4, sc::CHANGE_DEAD),
+            state_event(2_000, 4, sc::CHANGE_DOWN),
+            state_event(3_000, 4, sc::CHANGE_UP),
+            state_event(4_000, 4, sc::CHANGE_DEAD),
+            state_event(5_000, 4, sc::CHANGE_DEAD),
+            state_event(6_000, 4, sc::CHANGE_UP),
+        ]);
+        let addrs: BTreeSet<u64> = [4].into_iter().collect();
+        let (down, dead, _dc) = build_intervals(&raw, 0, &addrs);
+        assert_eq!(down, vec![Interval { start_ms: 2_000, end_ms: 3_000 }]);
+        assert_eq!(
+            dead,
+            vec![
+                Interval { start_ms: 1_000, end_ms: 2_000 },
+                Interval { start_ms: 4_000, end_ms: 5_000 },
+                Interval { start_ms: 5_000, end_ms: 6_000 },
+            ]
+        );
+    }
+
+    /// A death that is the agent's very last event still counts: a
+    /// zero-length interval, so consumers reading death start times see
+    /// it and dead-time sums are unchanged.
+    #[test]
+    fn dead_as_last_event_is_zero_length() {
+        let raw = raw_from(vec![state_event(2_000, 4, sc::CHANGE_DEAD)]);
+        let addrs: BTreeSet<u64> = [4].into_iter().collect();
+        let (_down, dead, _dc) = build_intervals(&raw, 0, &addrs);
+        assert_eq!(dead, vec![Interval { start_ms: 2_000, end_ms: 2_000 }]);
     }
 
     /// A `dc` interval covers the window an agent was not trackable --
