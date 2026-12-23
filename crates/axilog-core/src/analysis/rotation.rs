@@ -276,7 +276,7 @@
 //! simplification (see `rotation_golden.rs`).
 
 use crate::analysis::support::RESURRECT_SKILL_ID;
-use crate::evtc::{sc, RawEvent, RawLog};
+use crate::evtc::{result, sc, RawEvent, RawLog};
 use std::collections::BTreeMap;
 
 /// arcdps's own custom pseudo skill id for a dodge-roll animation, on any
@@ -323,6 +323,17 @@ pub struct Cast {
     /// the emitted per-cast rows would change the `rotation` output for no
     /// consumer's benefit.
     pub status: AnimationStatus,
+    /// For an [`AnimationStatus::Interrupted`] cast: the skill id of the
+    /// enemy strike that interrupted it, or `None` when the caster cancelled
+    /// it themselves (dodged, moved, swapped, cast something else).
+    ///
+    /// arcdps ends both kinds of cast the same way (`Cancel`), but a cast an
+    /// enemy stopped also has a `result == INTERRUPT` strike on the caster
+    /// at the moment it ended. Measured on 44 real WvW logs, those strikes
+    /// land within 10 ms of the cast's end, so a strike within
+    /// [`SERVER_DELAY_MS`] of the end counts. Not a GW2EI field: GW2EI has
+    /// no per-cast interrupt source. Always `None` for any other status.
+    pub interrupted_by: Option<u32>,
 }
 
 /// GW2EI's `CastEvent.AnimationStatus`
@@ -863,8 +874,22 @@ pub fn animated(raw: &RawLog, addr_to_rep: &BTreeMap<u64, u64>) -> AnimatedCasts
         });
     }
 
+    // rep -> time-ordered (time, skill id) of strikes that interrupted one
+    // of that player's casts -- see `Cast::interrupted_by`.
+    let mut interrupt_hits: BTreeMap<u64, Vec<(i64, u32)>> = BTreeMap::new();
+    for e in &raw.events {
+        if e.is_statechange != 0 || e.is_activation != 0 || e.is_buffremove != 0
+            || e.buff != 0 || e.result != result::INTERRUPT
+        {
+            continue;
+        }
+        let Some(&rep) = addr_to_rep.get(&e.dst_agent) else { continue };
+        interrupt_hits.entry(rep).or_default().push((e.time as i64 - t0, e.skillid));
+    }
+
     let mut by_rep: BTreeMap<u64, BTreeMap<u32, Vec<Cast>>> = BTreeMap::new();
     for (rep, by_skill) in per_rep {
+        let hits = interrupt_hits.get(&rep).map(Vec::as_slice).unwrap_or(&[]);
         let mut flat: Vec<CastAcc> = Vec::new();
         for (skill_id, items) in &by_skill {
             flat.extend(process_skill(*skill_id, items, log_end_rel));
@@ -885,12 +910,22 @@ pub fn animated(raw: &RawLog, addr_to_rep: &BTreeMap<u64, u64>) -> AnimatedCasts
         }
         let mut by_id: BTreeMap<u32, Vec<Cast>> = BTreeMap::new();
         for c in flat {
+            let interrupted_by = if c.status == AnimationStatus::Interrupted {
+                let end = c.time + c.actual_duration;
+                hits.iter()
+                    .filter(|(t, _)| (end - t).abs() <= SERVER_DELAY_MS)
+                    .min_by_key(|(t, _)| (end - t).abs())
+                    .map(|&(_, skill)| skill)
+            } else {
+                None
+            };
             by_id.entry(c.skill_id).or_default().push(Cast {
                 cast_time_ms: c.time,
                 duration_ms: c.actual_duration,
                 time_gained_ms: c.time_gained,
                 quickness: c.quickness,
                 status: c.status,
+                interrupted_by,
             });
         }
         by_rep.insert(rep, by_id);
@@ -984,6 +1019,7 @@ pub fn build(
                 time_gained_ms: 0,
                 quickness: 0.0,
                 status: AnimationStatus::Instant,
+                interrupted_by: None,
             });
         }
         for casts in by_id.values_mut() {
@@ -1066,6 +1102,54 @@ mod tests {
         let c = out[&1][0].casts[0];
         assert_eq!(c.duration_ms, 400);
         assert_eq!(c.time_gained_ms, -400);
+    }
+
+    /// An enemy strike with `result == INTERRUPT` on the caster.
+    fn interrupt_hit(time: u64, dst_agent: u64, skillid: u32) -> RawEvent {
+        RawEvent { time, src_agent: 99, dst_agent, skillid, result: crate::evtc::result::INTERRUPT, ..base_event() }
+    }
+
+    #[test]
+    fn cancelled_cast_with_interrupt_hit_names_the_enemy_skill() {
+        let events = vec![
+            RawEvent { time: 0, src_agent: 1, skillid: 500, is_activation: 1, value: 1000, buff_dmg: 1000, ..base_event() },
+            interrupt_hit(398, 1, 9001),
+            RawEvent { time: 400, src_agent: 1, skillid: 500, is_activation: 4, value: 400, buff_dmg: 400, ..base_event() },
+        ];
+        let raw = raw_from("20260114", events);
+        let out = build(&raw, animated(&raw, &addr_map(&[1])), &[]);
+        let c = out[&1][0].casts[0];
+        assert_eq!(c.status, AnimationStatus::Interrupted);
+        assert_eq!(c.interrupted_by, Some(9001));
+    }
+
+    #[test]
+    fn cancelled_cast_without_interrupt_hit_is_self_cancelled() {
+        // The hit lands on someone else, and another one on the caster
+        // well before the cast ended -- neither stopped this cast.
+        let events = vec![
+            RawEvent { time: 0, src_agent: 1, skillid: 500, is_activation: 1, value: 1000, buff_dmg: 1000, ..base_event() },
+            interrupt_hit(200, 1, 9001),
+            interrupt_hit(400, 2, 9002),
+            RawEvent { time: 400, src_agent: 1, skillid: 500, is_activation: 4, value: 400, buff_dmg: 400, ..base_event() },
+        ];
+        let raw = raw_from("20260114", events);
+        let out = build(&raw, animated(&raw, &addr_map(&[1])), &[]);
+        let c = out[&1][0].casts[0];
+        assert_eq!(c.status, AnimationStatus::Interrupted);
+        assert_eq!(c.interrupted_by, None);
+    }
+
+    #[test]
+    fn completed_cast_is_never_marked_interrupted_by() {
+        let events = vec![
+            RawEvent { time: 0, src_agent: 1, skillid: 500, is_activation: 1, value: 1000, buff_dmg: 1000, ..base_event() },
+            interrupt_hit(1000, 1, 9001),
+            RawEvent { time: 1000, src_agent: 1, skillid: 500, is_activation: 5, value: 1000, buff_dmg: 1000, ..base_event() },
+        ];
+        let raw = raw_from("20260114", events);
+        let out = build(&raw, animated(&raw, &addr_map(&[1])), &[]);
+        assert_eq!(out[&1][0].casts[0].interrupted_by, None);
     }
 
     #[test]

@@ -317,6 +317,7 @@ blocks.rotation.by_entity.<id>.aftercast.wasted_ms
 blocks.rotation.by_entity.<id>.casts
 blocks.rotation.by_entity.<id>.casts[].cast_time_ms
 blocks.rotation.by_entity.<id>.casts[].duration_ms
+blocks.rotation.by_entity.<id>.casts[].interrupted_by
 blocks.rotation.by_entity.<id>.casts[].quickness
 blocks.rotation.by_entity.<id>.casts[].skill_id
 blocks.rotation.by_entity.<id>.casts[].time_gained_ms

@@ -3782,6 +3782,7 @@ mod tests {
                                 duration_ms: c.duration_ms,
                                 time_gained_ms: c.time_gained_ms,
                                 quickness: c.quickness,
+                                interrupted_by: c.interrupted_by,
                             }
                         })
                     })
@@ -4035,8 +4036,8 @@ mod tests {
         player.rotation = Some(vec![SkillRotationOut {
             skill_id: 5008,
             casts: vec![
-                CastOut { cast_time_ms: -100, duration_ms: 500, time_gained_ms: 20, quickness: 0.15 },
-                CastOut { cast_time_ms: 600, duration_ms: 250, time_gained_ms: -50, quickness: -0.3 },
+                CastOut { cast_time_ms: -100, duration_ms: 500, time_gained_ms: 20, quickness: 0.15, interrupted_by: None },
+                CastOut { cast_time_ms: 600, duration_ms: 250, time_gained_ms: -50, quickness: -0.3, interrupted_by: None },
             ],
         }]);
         let report = report_with_players(vec![], vec![player]);

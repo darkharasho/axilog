@@ -107,6 +107,12 @@ pub struct CastRow {
     pub duration_ms: i64,
     pub time_gained_ms: i64,
     pub quickness: f64,
+    /// Skill id of the enemy strike that interrupted this cast (in the
+    /// skills catalog); absent when the cast wasn't interrupted or the
+    /// caster cancelled it themselves -- see
+    /// `axilog_core::analysis::rotation::Cast::interrupted_by`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interrupted_by: Option<u32>,
 }
 
 #[derive(Serialize, Debug, Default, Clone, PartialEq)]
@@ -1081,12 +1087,16 @@ pub fn build_rotation(
             for skill in rotation {
                 cats.reference_skill(skill.skill_id);
                 for c in &skill.casts {
+                    if let Some(by) = c.interrupted_by {
+                        cats.reference_skill(by);
+                    }
                     casts.push(CastRow {
                         skill_id: skill.skill_id,
                         cast_time_ms: c.cast_time_ms,
                         duration_ms: c.duration_ms,
                         time_gained_ms: c.time_gained_ms,
                         quickness: c.quickness,
+                        interrupted_by: c.interrupted_by,
                     });
                 }
             }
@@ -1118,12 +1128,16 @@ pub fn build_rotation(
         for skill in rotation {
             cats.reference_skill(skill.skill_id);
             for c in &skill.casts {
+                if let Some(by) = c.interrupted_by {
+                    cats.reference_skill(by);
+                }
                 casts.push(CastRow {
                     skill_id: skill.skill_id,
                     cast_time_ms: c.cast_time_ms,
                     duration_ms: c.duration_ms,
                     time_gained_ms: c.time_gained_ms,
                     quickness: c.quickness,
+                    interrupted_by: c.interrupted_by,
                 });
             }
         }
@@ -1552,7 +1566,7 @@ mod tests {
     }
 
     fn two_casts() -> Vec<crate::SkillRotationOut> {
-        let cast = |t: i64| crate::CastOut { cast_time_ms: t, duration_ms: 500, time_gained_ms: 0, quickness: 0.0 };
+        let cast = |t: i64| crate::CastOut { cast_time_ms: t, duration_ms: 500, time_gained_ms: 0, quickness: 0.0, interrupted_by: None };
         vec![crate::SkillRotationOut { skill_id: 5491, casts: vec![cast(2000), cast(1000)] }]
     }
 

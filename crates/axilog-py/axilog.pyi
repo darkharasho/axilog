@@ -630,7 +630,7 @@ class SkillMapEntryOut(_SkillMapEntryOutRequired, total=False):
 
 # --- rotation / casts (M14, Task 1) ----------------------------------------
 
-class CastOut(TypedDict):
+class _CastOutRequired(TypedDict):
     """One recorded cast -- mirrors GW2EI's `JsonRotation.JsonSkill`.
     `cast_time_ms` is relative to log start (may be negative = pre-log cast);
     `quickness` is the sped/slowed fraction (negative = quickness-hasted)."""
@@ -639,6 +639,11 @@ class CastOut(TypedDict):
     duration_ms: int
     time_gained_ms: int
     quickness: float
+
+class CastOut(_CastOutRequired, total=False):
+    #: Skill id of the enemy strike that interrupted this cast. Absent when the
+    #: cast wasn't interrupted, or the caster cancelled it themselves.
+    interrupted_by: int
 
 class SkillRotationOut(TypedDict):
     """All recorded casts of one skill id, for one player -- see
@@ -1907,7 +1912,7 @@ class MinionsBlock(TypedDict):
 
 # --- rotation / damage_mods / missiles / replay / series blocks (1.0) ------
 
-class CastRow(TypedDict):
+class _CastRowRequired(TypedDict):
     """One cast. Mirrors the legacy `CastOut` field-for-field, plus
     `skill_id` hoisted from the enclosing skill grouping so this is a flat,
     time-ordered cast list per entity."""
@@ -1918,6 +1923,11 @@ class CastRow(TypedDict):
     #: Negative when the cast was interrupted/cancelled early.
     time_gained_ms: int
     quickness: float
+
+class CastRow(_CastRowRequired, total=False):
+    #: Skill id of the enemy strike that interrupted this cast. Absent when the
+    #: cast wasn't interrupted, or the caster cancelled it themselves.
+    interrupted_by: int
 
 class Aftercast(TypedDict):
     """Mirrors the legacy `AftercastOut`. Durations are MILLISECONDS (GW2EI

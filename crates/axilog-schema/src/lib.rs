@@ -720,6 +720,11 @@ pub struct CastOut {
     pub duration_ms: i64,
     pub time_gained_ms: i64,
     pub quickness: f64,
+    /// Skill id of the enemy strike that interrupted this cast; absent when
+    /// the cast wasn't interrupted or the caster cancelled it themselves.
+    /// See `axilog_core::analysis::rotation::Cast::interrupted_by`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interrupted_by: Option<u32>,
 }
 /// All recorded casts of one skill id, for one player (M14, Task 1) --
 /// mirrors `axilog_core::analysis::rotation::SkillRotation`.
@@ -1371,6 +1376,7 @@ fn rotation_out(r: &axilog_core::analysis::rotation::RotationMetrics) -> Vec<Ski
         casts: s.casts.iter().map(|c| CastOut {
             cast_time_ms: c.cast_time_ms, duration_ms: c.duration_ms,
             time_gained_ms: c.time_gained_ms, quickness: c.quickness,
+            interrupted_by: c.interrupted_by,
         }).collect(),
     }).collect()
 }
@@ -2256,7 +2262,7 @@ mod tests {
             PlayerMetrics{agent_addr:1,
                 rotation: vec![SkillRotation { skill_id: 500, casts: vec![
                     Cast { cast_time_ms: 100, duration_ms: 700, time_gained_ms: 300, quickness: 0.0,
-                        status: axilog_core::analysis::rotation::AnimationStatus::Reduced },
+                        status: axilog_core::analysis::rotation::AnimationStatus::Reduced, interrupted_by: None },
                 ]}],
                 ..Default::default()},
         ],
