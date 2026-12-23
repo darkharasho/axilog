@@ -1345,7 +1345,15 @@ pub struct EnemyOut { pub id: u64, pub name: String, pub team: String, pub is_pl
     /// event set. `#[serde(skip)]`, EI-adapter-only: the native
     /// `enemies[]` list is a roster, not a stats block.
     #[serde(skip)]
-    pub damage_out: u64 }
+    pub damage_out: u64,
+    /// This enemy PLAYER's casts -- `axilog_core::analysis::Metrics::
+    /// enemy_rotation`, in the same shape as `PlayerOut::rotation`. `Some`
+    /// exactly when `--rotation` / SDK `rotation: true` was on (`Some([])`
+    /// for an enemy player who cast nothing); always `None` for NPCs.
+    /// `#[serde(skip)]`: it reaches the native format through
+    /// `blocks.rotation` and ei-json through `targets[].rotation`.
+    #[serde(skip)]
+    pub rotation: Option<Vec<SkillRotationOut>> }
 #[derive(Serialize)]
 pub struct TimelineOut { pub resolution_ms: u64, pub per_second: PerSecondOut }
 #[derive(Serialize)]
@@ -1355,6 +1363,18 @@ pub struct PerSecondOut { pub squad_damage: Vec<u64>, pub cc_applied: Vec<u32>, 
 /// native schema's `SkillEntryOut`, field-for-field. Standalone helper since
 /// `build_report` maps this over three separate lists (`outgoing`, `taken`,
 /// and each `per_target[].skills`).
+/// One rotation as the legacy `SkillRotationOut` list -- shared by
+/// `PlayerOut::rotation` and `EnemyOut::rotation` so the two can't drift.
+fn rotation_out(r: &axilog_core::analysis::rotation::RotationMetrics) -> Vec<SkillRotationOut> {
+    r.iter().map(|s| SkillRotationOut {
+        skill_id: s.skill_id,
+        casts: s.casts.iter().map(|c| CastOut {
+            cast_time_ms: c.cast_time_ms, duration_ms: c.duration_ms,
+            time_gained_ms: c.time_gained_ms, quickness: c.quickness,
+        }).collect(),
+    }).collect()
+}
+
 fn skill_entry_out(e: &axilog_core::analysis::skill_damage::SkillEntry) -> SkillEntryOut {
     SkillEntryOut {
         skill_id: e.skill_id, total: e.total, hits: e.hits,
@@ -1687,13 +1707,7 @@ pub fn build_report(
                 boon_strips_taken_duration_ms: d.boon_strips_taken_duration_ms,
             }}).unwrap_or_default(),
             rotation: if include_rotation {
-                Some(m.map(|m| m.rotation.iter().map(|s| SkillRotationOut {
-                    skill_id: s.skill_id,
-                    casts: s.casts.iter().map(|c| CastOut {
-                        cast_time_ms: c.cast_time_ms, duration_ms: c.duration_ms,
-                        time_gained_ms: c.time_gained_ms, quickness: c.quickness,
-                    }).collect(),
-                }).collect()).unwrap_or_default())
+                Some(m.map(|m| rotation_out(&m.rotation)).unwrap_or_default())
             } else {
                 None
             },
@@ -1747,7 +1761,10 @@ pub fn build_report(
                 team:e.team.clone(),is_player:e.is_player,marker:e.marker.clone(),
                 profession: e.profession.clone(), elite_spec: e.elite_spec.clone(),
                 instid: metrics.instance_ids.get(&e.id).copied(),
-                damage_out: metrics.enemy_damage_out.get(&e.id).copied().unwrap_or(0)})
+                damage_out: metrics.enemy_damage_out.get(&e.id).copied().unwrap_or(0),
+                rotation: (include_rotation && e.is_player).then(|| {
+                    metrics.enemy_rotation.get(&e.id).map(rotation_out).unwrap_or_default()
+                })})
             .collect(),
         ei_targets: enc.enemies.iter()
             // One predicate, shared with `v1::entities`' `SourceOrder` --
@@ -1758,7 +1775,10 @@ pub fn build_report(
                 team:e.team.clone(),is_player:e.is_player,marker:e.marker.clone(),
                 profession: e.profession.clone(), elite_spec: e.elite_spec.clone(),
                 instid: metrics.instance_ids.get(&e.id).copied(),
-                damage_out: metrics.enemy_damage_out.get(&e.id).copied().unwrap_or(0)})
+                damage_out: metrics.enemy_damage_out.get(&e.id).copied().unwrap_or(0),
+                rotation: (include_rotation && e.is_player).then(|| {
+                    metrics.enemy_rotation.get(&e.id).map(rotation_out).unwrap_or_default()
+                })})
             .collect(),
         timeline: TimelineOut { resolution_ms: metrics.timeline.resolution_ms,
             per_second: PerSecondOut { squad_damage: metrics.timeline.squad_damage.clone(),

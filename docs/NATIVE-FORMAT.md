@@ -564,6 +564,15 @@ like the casts themselves, only published when the block is:
   "aftercast": { "saved_count": 27, "saved_ms": 7749, "wasted_count": 4, "wasted_ms": 975 } }
 ```
 
+With `--rotation`, **enemy players** get rows too, keyed by their
+`enemy_player` entity id. Their `casts` use the same shape and pipeline;
+their `aftercast` is always zero (it is computed for squad players only), and
+NPC/gadget entities never get a row. What arcdps records for enemies limits
+the list: pre-rework logs (before 20260501) carry no enemy cast rows, so
+enemies show instant casts and weapon swaps only; post-rework logs carry
+enemy cast starts but no stops, so durations come from the start row's
+expected duration. Without `--rotation` there are no enemy rows at all.
+
 Both `*_ms` values are milliseconds (GW2EI emits the same two quantities as
 seconds). Note the name collision GW2EI bequeathed: `aftercast.wasted_count`
 is a *cast-interrupt* count, an unrelated quantity to the boon-generation

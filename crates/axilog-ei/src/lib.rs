@@ -3806,8 +3806,8 @@ mod tests {
             per_target: vec![PerTargetSkillsOut { enemy_id: 9, skills: vec![entry()] }],
         };
         let enemies = vec![
-            EnemyOut { id: 9, name: "Foe".into(), team: "blue".into(), is_player: true, marker: None, profession: Some("Necromancer".into()), elite_spec: Some("Reaper".into()), instid: None, damage_out: 0 },
-            EnemyOut { id: 10, name: "Untouched".into(), team: "blue".into(), is_player: false, marker: None, profession: None, elite_spec: None, instid: None, damage_out: 0 },
+            EnemyOut { id: 9, name: "Foe".into(), team: "blue".into(), is_player: true, marker: None, profession: Some("Necromancer".into()), elite_spec: Some("Reaper".into()), instid: None, damage_out: 0, rotation: None },
+            EnemyOut { id: 10, name: "Untouched".into(), team: "blue".into(), is_player: false, marker: None, profession: None, elite_spec: None, instid: None, damage_out: 0, rotation: None },
         ];
         let player = skill_and_timeseries_player(Some(sd), None, vec![]);
         let _report = report_with_players(enemies, vec![player]);
@@ -3915,7 +3915,7 @@ mod tests {
     #[test]
     fn total_damage_dist_omitted_when_skill_damage_absent() {
         use axilog_schema::EnemyOut;
-        let enemies = vec![EnemyOut { id: 9, name: "Foe".into(), team: "blue".into(), is_player: true, marker: None, profession: Some("Necromancer".into()), elite_spec: Some("Reaper".into()), instid: None, damage_out: 0 }];
+        let enemies = vec![EnemyOut { id: 9, name: "Foe".into(), team: "blue".into(), is_player: true, marker: None, profession: Some("Necromancer".into()), elite_spec: Some("Reaper".into()), instid: None, damage_out: 0, rotation: None }];
         let player = skill_and_timeseries_player(None, None, vec![]);
         let report = report_with_players(enemies, vec![player]);
 
@@ -3945,8 +3945,8 @@ mod tests {
         };
         let dps_targets = vec![DpsTargetOut { enemy_id: 9, damage: 80, dps: 40.0 }];
         let enemies = vec![
-            EnemyOut { id: 9, name: "Foe".into(), team: "blue".into(), is_player: true, marker: None, profession: Some("Necromancer".into()), elite_spec: Some("Reaper".into()), instid: None, damage_out: 0 },
-            EnemyOut { id: 10, name: "Untouched".into(), team: "blue".into(), is_player: false, marker: None, profession: None, elite_spec: None, instid: None, damage_out: 0 },
+            EnemyOut { id: 9, name: "Foe".into(), team: "blue".into(), is_player: true, marker: None, profession: Some("Necromancer".into()), elite_spec: Some("Reaper".into()), instid: None, damage_out: 0, rotation: None },
+            EnemyOut { id: 10, name: "Untouched".into(), team: "blue".into(), is_player: false, marker: None, profession: None, elite_spec: None, instid: None, damage_out: 0, rotation: None },
         ];
         let player = skill_and_timeseries_player(None, Some(ps), dps_targets);
         let report = report_with_players(enemies, vec![player]);
@@ -3989,7 +3989,7 @@ mod tests {
     #[test]
     fn per_second_ei_fields_omitted_when_absent() {
         use axilog_schema::EnemyOut;
-        let enemies = vec![EnemyOut { id: 9, name: "Foe".into(), team: "blue".into(), is_player: true, marker: None, profession: Some("Necromancer".into()), elite_spec: Some("Reaper".into()), instid: None, damage_out: 0 }];
+        let enemies = vec![EnemyOut { id: 9, name: "Foe".into(), team: "blue".into(), is_player: true, marker: None, profession: Some("Necromancer".into()), elite_spec: Some("Reaper".into()), instid: None, damage_out: 0, rotation: None }];
         let player = skill_and_timeseries_player(None, None, vec![]);
         let report = report_with_players(enemies, vec![player]);
 

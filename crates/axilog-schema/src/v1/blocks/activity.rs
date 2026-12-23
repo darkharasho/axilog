@@ -28,7 +28,9 @@ impl RotationBlock {
 #[derive(Serialize, Debug, Default, Clone, PartialEq)]
 pub struct RotationEntity {
     /// This entity's casts, in cast-start order. `Some` exactly when the
-    /// cast gate (`--rotation` / SDK `rotation: true`) was on.
+    /// cast gate (`--rotation` / SDK `rotation: true`) was on. Squad
+    /// players always have a row; enemy players have one only when gated
+    /// (see [`build_rotation`]).
     ///
     /// **This `Option` is the format's `--rotation` GATE RECORD, and
     /// `Some([])` is a meaningful value** -- a player who was present and
@@ -1099,6 +1101,29 @@ pub fn build_rotation(
             },
         );
     }
+    // Enemy players (enemy rotation): one row per `ei_targets` enemy player
+    // whose rotation was gated on. No row at all when the gate was off --
+    // unlike players, an enemy row has no ungated half (`aftercast` is
+    // player-only and stays at its default here).
+    for e in report.ei_targets.iter().filter(|e| e.is_player) {
+        let Some(rotation) = &e.rotation else { continue };
+        let Some(id) = index.by_enemy_id(e.id) else { continue };
+        let mut casts = Vec::new();
+        for skill in rotation {
+            cats.reference_skill(skill.skill_id);
+            for c in &skill.casts {
+                casts.push(CastRow {
+                    skill_id: skill.skill_id,
+                    cast_time_ms: c.cast_time_ms,
+                    duration_ms: c.duration_ms,
+                    time_gained_ms: c.time_gained_ms,
+                    quickness: c.quickness,
+                });
+            }
+        }
+        casts.sort_by_key(|c| (c.cast_time_ms, c.skill_id));
+        by_entity.insert(id, RotationEntity { casts: Some(casts), aftercast: Aftercast::default() });
+    }
     RotationBlock { by_entity }
 }
 
@@ -1505,6 +1530,63 @@ mod tests {
                 assert!(built.skills.contains_key(&cast.skill_id), "cast skill must resolve");
             }
         }
+    }
+
+    /// The committed fixture's first enemy-player and first NPC `ei_targets`
+    /// rows, with every enemy's rotation cleared, so each test sets exactly
+    /// the state it asserts on.
+    fn enemy_rotation_report() -> (crate::Report, EntityIndex, usize, Option<usize>) {
+        let (mut report, index) = fixture_report();
+        for e in &mut report.ei_targets {
+            e.rotation = None;
+        }
+        let foe = report.ei_targets.iter().position(|e| e.is_player).expect("fixture has enemy players");
+        let npc = report.ei_targets.iter().position(|e| !e.is_player);
+        (report, index, foe, npc)
+    }
+
+    fn two_casts() -> Vec<crate::SkillRotationOut> {
+        let cast = |t: i64| crate::CastOut { cast_time_ms: t, duration_ms: 500, time_gained_ms: 0, quickness: 0.0 };
+        vec![crate::SkillRotationOut { skill_id: 5491, casts: vec![cast(2000), cast(1000)] }]
+    }
+
+    #[test]
+    fn build_rotation_adds_enemy_players_when_gated() {
+        let (mut report, index, foe, npc) = enemy_rotation_report();
+        report.ei_targets[foe].rotation = Some(two_casts());
+        if let Some(n) = npc {
+            report.ei_targets[n].rotation = Some(two_casts());
+        }
+        let mut cats = crate::v1::catalogs::CatalogBuilder::default();
+        let block = build_rotation(&report, &index, &mut cats);
+        let id = index.by_enemy_id(report.ei_targets[foe].id).expect("enemy entity");
+        let row = block.by_entity.get(id).expect("enemy row");
+        let casts = row.casts.as_ref().expect("gated");
+        assert_eq!(casts.iter().map(|c| c.cast_time_ms).collect::<Vec<_>>(), [1000, 2000]);
+        assert_eq!(row.aftercast, Aftercast::default(), "aftercast stays player-only");
+        if let Some(n) = npc {
+            let npc_id = index.by_enemy_id(report.ei_targets[n].id).expect("npc entity");
+            assert!(block.by_entity.get(npc_id).is_none(), "NPCs never get a rotation row");
+        }
+    }
+
+    #[test]
+    fn build_rotation_no_enemy_rows_when_ungated() {
+        let (report, index, foe, _) = enemy_rotation_report();
+        let mut cats = crate::v1::catalogs::CatalogBuilder::default();
+        let block = build_rotation(&report, &index, &mut cats);
+        let id = index.by_enemy_id(report.ei_targets[foe].id).expect("enemy entity");
+        assert!(block.by_entity.get(id).is_none());
+    }
+
+    #[test]
+    fn build_rotation_enemy_with_no_casts_is_some_empty() {
+        let (mut report, index, foe, _) = enemy_rotation_report();
+        report.ei_targets[foe].rotation = Some(vec![]);
+        let mut cats = crate::v1::catalogs::CatalogBuilder::default();
+        let block = build_rotation(&report, &index, &mut cats);
+        let id = index.by_enemy_id(report.ei_targets[foe].id).expect("enemy entity");
+        assert_eq!(block.by_entity.get(id).expect("row").casts, Some(vec![]));
     }
 
     #[test]
