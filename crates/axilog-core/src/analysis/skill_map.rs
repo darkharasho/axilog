@@ -715,7 +715,7 @@ mod tests {
 
     fn cast(cast_time_ms: i64) -> Cast {
         Cast { cast_time_ms, duration_ms: 100, time_gained_ms: 0, quickness: 0.0,
-            status: crate::analysis::rotation::AnimationStatus::Full }
+            status: crate::analysis::rotation::AnimationStatus::Full, interrupted_by: None }
     }
 
     /// The instant-cast pass needs an encounter only for its spec index

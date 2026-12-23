@@ -583,6 +583,11 @@ export interface CastOut {
   /** Negative when the cast was interrupted/cancelled early. */
   time_gained_ms: number
   quickness: boolean
+  /**
+   * Skill id of the enemy strike that interrupted this cast. Absent when the
+   * cast wasn't interrupted, or the caster cancelled it themselves.
+   */
+  interrupted_by?: number
 }
 
 /**
@@ -2143,6 +2148,11 @@ export interface CastRow {
   /** Negative when the cast was interrupted/cancelled early. */
   time_gained_ms: number
   quickness: number
+  /**
+   * Skill id of the enemy strike that interrupted this cast. Absent when the
+   * cast wasn't interrupted, or the caster cancelled it themselves.
+   */
+  interrupted_by?: number
 }
 
 /**

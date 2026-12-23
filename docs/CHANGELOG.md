@@ -25,8 +25,19 @@ output, all suites passing).
   exactly (674 of 674) and instant casts come in at 220 of 223. Pre-rework
   logs have no enemy cast rows from arcdps, so enemies there show instant
   casts and weapon swaps only.
-  `RESULTS_VERSION` is 6: stored `.axlog` results from earlier versions are
-  re-analyzed.
+- **`interrupted_by` on rotation casts.** A cast that was cut short before
+  firing now names the opposing skill that interrupted it, when one did (on
+  enemy players' rows too, naming the squad skill).
+  arcdps ends a self-cancelled cast and an interrupted one the same way, but
+  an interrupt also leaves a `result == INTERRUPT` strike on the caster, and
+  on 44 real WvW logs it landed within 10 ms of the cast's end. A strike within
+  10 ms counts. The field is omitted otherwise, so a cut-short cast without it
+  was cancelled by the caster. About 94% of cut-short casts in those logs were
+  self-cancels. The skill is referenced in `catalogs.skills`. Not written to
+  ei-json.
+
+`RESULTS_VERSION` is 7: stored `.axlog` results from earlier versions are
+re-analyzed.
 
 ### Fixed
 - **Instant-cast detection knows enemy specs.** Finders that check a spec

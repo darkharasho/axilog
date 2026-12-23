@@ -573,6 +573,16 @@ enemies show instant casts and weapon swaps only; post-rework logs carry
 enemy cast starts but no stops, so durations come from the start row's
 expected duration. Without `--rotation` there are no enemy rows at all.
 
+**`interrupted_by`** appears only on a cast that was cut short before it
+fired (`time_gained_ms == -duration_ms`, `duration_ms > 0`) and that an enemy
+stopped: it is the skill id (named in `catalogs.skills`) of the enemy strike
+with arcdps result `INTERRUPT` that landed on the caster within 10 ms of the
+cast's end. A cut-short cast without it was cancelled by the caster
+(dodging, moving, swapping or casting something else). arcdps ends both kinds
+the same way, so this match is the only way to tell them apart; on 44 real
+WvW logs the interrupting strike landed within 10 ms of the cast's end. Not
+an Elite Insights field, and the ei-json adapter does not write it.
+
 Both `*_ms` values are milliseconds (GW2EI emits the same two quantities as
 seconds). Note the name collision GW2EI bequeathed: `aftercast.wasted_count`
 is a *cast-interrupt* count, an unrelated quantity to the boon-generation
