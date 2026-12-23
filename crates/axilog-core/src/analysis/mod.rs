@@ -460,6 +460,12 @@ pub struct Metrics { pub players: Vec<PlayerMetrics>, pub timeline: Timeline,
     /// log skill table. Always computed (not opt-in) -- see that module's
     /// doc for the measured-modest-size reasoning.
     pub skill_map: skill_map::SkillMap,
+    /// Enemy rotation: [`skill_map::SkillMapEntry`]s for skill ids that
+    /// only enemy players' casts (`enemy_rotation`) reference -- disjoint
+    /// from `skill_map`. Never emitted on its own: the schema catalog
+    /// falls back to it only for ids `--rotation` referenced, so enemy-only
+    /// skills get real flags (`isInstantCast` etc.) instead of `false`.
+    pub enemy_skill_map: skill_map::SkillMap,
     /// The log's OWN decoded `cbtskill` name table, whole -- id to the raw
     /// string arcdps wrote, untrimmed and unfiltered.
     ///
@@ -897,6 +903,16 @@ pub fn analyze_with_registry(
     // referenced, plus the always-tracked boon ids -- see `skill_map`'s
     // module doc.
     let skill_map = skill_map::build(raw, &players, &instants);
+    // Enemy rotation: skill ids only enemy players' casts reference,
+    // resolved the same way but kept apart so the always-on `skill_map`
+    // (and so `skillMap` without `--rotation`) doesn't grow. The catalog
+    // reads it only for ids `--rotation` actually referenced.
+    let enemy_only_ids: BTreeSet<u32> = enemy_rotation
+        .values()
+        .flat_map(|r| r.iter().map(|s| s.skill_id))
+        .filter(|id| !skill_map.contains_key(id))
+        .collect();
+    let enemy_skill_map = skill_map::build_for_ids(raw, enemy_only_ids, &instants);
     // Ungated and whole, unlike `skill_map` above -- see the field's doc
     // comment. Last-wins on a duplicate id, the same tie-break rule
     // `skill_map::build` documents for the same source.
@@ -913,7 +929,7 @@ pub fn analyze_with_registry(
         .collect();
     let boon_sources = boon_sources::compute(enc, raw, &players);
     Metrics { players, timeline, boons, boon_uptime, boon_generation, boon_sources, warnings, healing_extension,
-        combat_participant_enemies, instance_ids, enemy_damage_out, enemy_rotation, skill_map, log_skill_names }
+        combat_participant_enemies, instance_ids, enemy_damage_out, enemy_rotation, skill_map, enemy_skill_map, log_skill_names }
 }
 
 #[cfg(test)]
@@ -1070,6 +1086,35 @@ mod tests {
         assert_eq!(rotation::total_casts(foe), 2, "both relog addrs fold in");
         assert!(!m.enemy_rotation.contains_key(&20), "NPCs get no rotation");
         assert_eq!(rotation::total_casts(&m.players[0].rotation), 1, "squad rotation unchanged");
+    }
+
+    /// Enemy rotation: a skill only an enemy cast (here the weapon-swap
+    /// pseudo id) is resolved into `enemy_skill_map`, not the always-on
+    /// `skill_map`, so turning `--rotation` off can't grow `skillMap`.
+    #[test]
+    fn enemy_only_skill_lands_in_enemy_skill_map() {
+        let player = Player { team_id: None,
+            agent_addr: 1, account: ":A.1".into(), character: "A".into(),
+            profession: "Thief".into(), elite_spec: "".into(), team: "red".into(),
+            subgroup: 1, in_squad: true, commander: false, marker: None, commander_tag: None, guild_id: None,
+            agent_addrs: vec![1],
+        };
+        let enc = Encounter {
+            kind: "wvw".into(), pve: None, map: "".into(), duration_ms: 2000,
+            build: "".into(), revision: 1, recorded_by: None, teams: vec![],
+            players: vec![player],
+            enemies: vec![Enemy { team_id: None, id: 9, instid: 0, name: "Foe".into(), team: "blue".into(),
+                is_player: true, marker: None,
+                profession: Some("Necromancer".into()), elite_spec: Some("Reaper".into()),
+                agent_addrs: vec![9] }],
+            markers: vec![], ground_markers: vec![], tick_rate: None, objectives: Vec::new(), started_at_unix: None, log_start_ms: 0, map_id: None,
+        };
+        let mut e = strike(9, 0, 0);
+        e.is_statechange = crate::evtc::event::sc::WEAPON_SWAP;
+        let m = analyze(&enc, &raw_from(vec![e]));
+        let swap = skill_map::WEAPON_SWAP_SKILL_ID;
+        assert!(!m.skill_map.contains_key(&swap), "squad never swapped");
+        assert!(m.enemy_skill_map.get(&swap).is_some_and(|e| e.is_swap));
     }
 
     /// M10 Task 3: `Metrics::combat_participant_enemies` keeps every enemy

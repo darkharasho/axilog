@@ -1935,14 +1935,16 @@ class Aftercast(TypedDict):
     #: Already the positive "time lost" figure.
     wasted_ms: int
 
-class RotationEntity(TypedDict):
+class RotationEntity(TypedDict, total=False):
     #: This entity's casts, in cast-start order. Present exactly when the
     #: cast gate (`rotation=True`) was on -- an EMPTY list means the pass
     #: ran and this entity cast nothing, while an absent key means it never
     #: ran. `aftercast` below is always-on, so the block's `coverage` cannot
     #: answer that question and this key's presence is the gate record.
     casts: List[CastRow]
-    #: Cast counters, computed unconditionally.
+    #: Cast counters, computed unconditionally for squad players (always
+    #: present on their rows). Absent on enemy-player rows: aftercast is
+    #: measured for the squad only.
     aftercast: Aftercast
 
 class RotationBlock(TypedDict):

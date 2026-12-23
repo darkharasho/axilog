@@ -851,10 +851,11 @@ fn every_legacy_aftercast_field_survives_the_reshape() {
         let Some(account) = e.account.as_deref() else { continue };
         let Some(p) = by_account.get(account) else { continue };
         let Some(row) = rotation.by_entity.get(e.id) else { continue };
-        assert_eq!(row.aftercast.saved_count, p.aftercast.saved_count, "{account} saved_count");
-        assert_eq!(row.aftercast.saved_ms, p.aftercast.saved_ms, "{account} saved_ms");
-        assert_eq!(row.aftercast.wasted_count, p.aftercast.wasted_count, "{account} wasted_count");
-        assert_eq!(row.aftercast.wasted_ms, p.aftercast.wasted_ms, "{account} wasted_ms");
+        let ac = row.aftercast.as_ref().expect("squad rows always carry aftercast");
+        assert_eq!(ac.saved_count, p.aftercast.saved_count, "{account} saved_count");
+        assert_eq!(ac.saved_ms, p.aftercast.saved_ms, "{account} saved_ms");
+        assert_eq!(ac.wasted_count, p.aftercast.wasted_count, "{account} wasted_count");
+        assert_eq!(ac.wasted_ms, p.aftercast.wasted_ms, "{account} wasted_ms");
         checked += 1;
     }
     assert!(checked >= 30, "expected a substantial join, got {checked}");
@@ -1243,7 +1244,7 @@ fn every_legacy_player_field_has_a_one_point_oh_destination() {
             "rotation -> rotation block"
         );
         assert_eq!(
-            r.map(|r| r.aftercast.saved_count),
+            r.and_then(|r| r.aftercast.as_ref()).map(|a| a.saved_count),
             Some(aftercast.saved_count),
             "aftercast -> rotation.aftercast"
         );

@@ -57,10 +57,16 @@ pub struct RotationEntity {
     /// assigns to `rotation` but which no builder read before the final
     /// review.
     ///
-    /// Ungated, and so is the row carrying it: this block is built even
-    /// when `--rotation` is off, precisely so that turning the CASTS gate
-    /// off cannot take this with it.
-    pub aftercast: Aftercast,
+    /// Ungated for squad players, and so is the row carrying it: this
+    /// block is built even when `--rotation` is off, precisely so that
+    /// turning the CASTS gate off cannot take this with it. Always `Some`
+    /// on a squad player's row.
+    ///
+    /// `None` -- and omitted -- on an enemy player's row (enemy rotation):
+    /// aftercast is computed for squad players only, and a row of zeros
+    /// there would read as "never interrupted" rather than "not measured".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aftercast: Option<Aftercast>,
 }
 
 /// Mirrors the legacy `crate::AftercastOut` field-for-field. Durations are
@@ -1092,19 +1098,19 @@ pub fn build_rotation(
             id,
             RotationEntity {
                 casts,
-                aftercast: Aftercast {
+                aftercast: Some(Aftercast {
                     saved_count: a.saved_count,
                     saved_ms: a.saved_ms,
                     wasted_count: a.wasted_count,
                     wasted_ms: a.wasted_ms,
-                },
+                }),
             },
         );
     }
     // Enemy players (enemy rotation): one row per `ei_targets` enemy player
     // whose rotation was gated on. No row at all when the gate was off --
     // unlike players, an enemy row has no ungated half (`aftercast` is
-    // player-only and stays at its default here).
+    // player-only, so it is `None` and omitted here).
     for e in report.ei_targets.iter().filter(|e| e.is_player) {
         let Some(rotation) = &e.rotation else { continue };
         let Some(id) = index.by_enemy_id(e.id) else { continue };
@@ -1122,7 +1128,7 @@ pub fn build_rotation(
             }
         }
         casts.sort_by_key(|c| (c.cast_time_ms, c.skill_id));
-        by_entity.insert(id, RotationEntity { casts: Some(casts), aftercast: Aftercast::default() });
+        by_entity.insert(id, RotationEntity { casts: Some(casts), aftercast: None });
     }
     RotationBlock { by_entity }
 }
@@ -1563,7 +1569,9 @@ mod tests {
         let row = block.by_entity.get(id).expect("enemy row");
         let casts = row.casts.as_ref().expect("gated");
         assert_eq!(casts.iter().map(|c| c.cast_time_ms).collect::<Vec<_>>(), [1000, 2000]);
-        assert_eq!(row.aftercast, Aftercast::default(), "aftercast stays player-only");
+        assert_eq!(row.aftercast, None, "aftercast is player-only, absent for enemies");
+        let json = serde_json::to_value(row).expect("serializable");
+        assert!(json.get("aftercast").is_none(), "no zeros that read as measured data");
         if let Some(n) = npc {
             let npc_id = index.by_enemy_id(report.ei_targets[n].id).expect("npc entity");
             assert!(block.by_entity.get(npc_id).is_none(), "NPCs never get a rotation row");

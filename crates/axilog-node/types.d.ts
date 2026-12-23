@@ -2172,8 +2172,12 @@ export interface RotationEntity {
    * that question and this field's presence is the gate record.
    */
   casts?: CastRow[]
-  /** Cast counters, computed unconditionally. */
-  aftercast: Aftercast
+  /**
+   * Cast counters, computed unconditionally for squad players (always
+   * present on their rows). Absent on enemy-player rows: aftercast is
+   * measured for the squad only.
+   */
+  aftercast?: Aftercast
 }
 
 export interface RotationBlock {

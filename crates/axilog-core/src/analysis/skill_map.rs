@@ -656,7 +656,17 @@ pub fn build(
     players: &[PlayerMetrics],
     instants: &[super::instant_cast::InstantCastEvent],
 ) -> SkillMap {
-    let ids = referenced_skill_ids(players);
+    build_for_ids(raw, referenced_skill_ids(players), instants)
+}
+
+/// [`build`]'s resolution for an explicit id set -- shared with the
+/// enemy-only half (`Metrics::enemy_skill_map`), so an id gets the same
+/// name and flags whichever side referenced it.
+pub fn build_for_ids(
+    raw: &RawLog,
+    ids: BTreeSet<u32>,
+    instants: &[super::instant_cast::InstantCastEvent],
+) -> SkillMap {
     // Last-wins on a duplicate id (never observed in practice -- arcdps
     // writes one skill-table row per unique id -- but a plain `BTreeMap`
     // collect needs a defined tie-break rule regardless).

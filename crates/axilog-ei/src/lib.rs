@@ -1052,10 +1052,10 @@ fn ei_doc<'a>(report: &'a ReportV1, replay: EiReplayInput<'a>) -> EiDoc<'a> {
             // Calibrated on `fixtures/local/wvw-postrework.zevtc` against
             // that log's own EI export: all FOUR fields exact for all 44
             // players.
-            "saved": n_rotation.map_or(0, |r| r.aftercast.saved_count),
-            "timeSaved": ei_time_secs(n_rotation.map_or(0, |r| r.aftercast.saved_ms).max(0) as u64),
-            "wasted": n_rotation.map_or(0, |r| r.aftercast.wasted_count),
-            "timeWasted": ei_time_secs(n_rotation.map_or(0, |r| r.aftercast.wasted_ms).max(0) as u64)
+            "saved": n_rotation.and_then(|r| r.aftercast.as_ref()).map_or(0, |a| a.saved_count),
+            "timeSaved": ei_time_secs(n_rotation.and_then(|r| r.aftercast.as_ref()).map_or(0, |a| a.saved_ms).max(0) as u64),
+            "wasted": n_rotation.and_then(|r| r.aftercast.as_ref()).map_or(0, |a| a.wasted_count),
+            "timeWasted": ei_time_secs(n_rotation.and_then(|r| r.aftercast.as_ref()).map_or(0, |a| a.wasted_ms).max(0) as u64)
         } ]);
         // Real EI's `statsTargets[targetIndex][phaseIndex]` carries a large
         // per-target breakdown (including its own per-target
@@ -3106,7 +3106,7 @@ mod tests {
             // enemy 10 for being an NPC (not for being idle) -- the two
             // filters happen to agree on this fixture, but they are
             // independent; see `maps_core_ei_fields` below.
-            combat_participant_enemies: [9u64].into_iter().collect(), instance_ids: Default::default(), enemy_damage_out: Default::default(), enemy_rotation: Default::default(), skill_map: Default::default(), log_skill_names: Default::default()};
+            combat_participant_enemies: [9u64].into_iter().collect(), instance_ids: Default::default(), enemy_damage_out: Default::default(), enemy_rotation: Default::default(), enemy_skill_map: Default::default(), skill_map: Default::default(), log_skill_names: Default::default()};
         (enc, m)
     }
 
@@ -3288,7 +3288,7 @@ mod tests {
         boon_uptime.insert((1u64, buffs::QUICKNESS), BoonUptime { presence_pct: 42.0, avg_stacks: 0.0 });
         let mut boon_generation = std::collections::BTreeMap::new();
         boon_generation.insert((1u64, buffs::MIGHT), GenerationStats { self_pct: 1.5, group_pct: 2.0, squad_pct: 3.0, self_wasted: 0.5, group_wasted: 0.25, squad_wasted: 0.125 });
-        let m = Metrics{ instance_ids: Default::default(), enemy_damage_out: Default::default(), enemy_rotation: Default::default(),
+        let m = Metrics{ instance_ids: Default::default(), enemy_damage_out: Default::default(), enemy_rotation: Default::default(), enemy_skill_map: Default::default(),
             players: vec![PlayerMetrics{agent_addr:1,
                 support: SupportMetrics { cleanses: 5, cleanses_self: 2, cleanses_minions: 3, strips: 7, strips_duration_ms: 12345, resurrects: 1, ..Default::default() },
                 ..Default::default()}],

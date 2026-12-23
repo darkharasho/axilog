@@ -566,7 +566,7 @@ like the casts themselves, only published when the block is:
 
 With `--rotation`, **enemy players** get rows too, keyed by their
 `enemy_player` entity id. Their `casts` use the same shape and pipeline;
-their `aftercast` is always zero (it is computed for squad players only), and
+they carry no `aftercast` key (it is computed for squad players only, and zeros would read as measured), and
 NPC/gadget entities never get a row. What arcdps records for enemies limits
 the list: pre-rework logs (before 20260501) carry no enemy cast rows, so
 enemies show instant casts and weapon swaps only; post-rework logs carry

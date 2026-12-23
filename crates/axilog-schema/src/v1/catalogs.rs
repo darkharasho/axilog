@@ -266,7 +266,8 @@ impl CatalogBuilder {
             .skills
             .into_iter()
             .map(|id| {
-                let entry = metrics.skill_map.get(&id);
+                let entry =
+                    metrics.skill_map.get(&id).or_else(|| metrics.enemy_skill_map.get(&id));
                 (
                     id,
                     SkillEntry {
@@ -447,6 +448,37 @@ mod tests {
             out.skills[&23295].control_kind.as_deref(),
             Some("knockback_or_pull")
         );
+    }
+
+    /// Enemy rotation: a skill only enemies cast is referenced only when
+    /// `--rotation` is on, and its classifier flags must come from the
+    /// enemy-side map rather than default to `false`.
+    #[test]
+    fn an_enemy_only_skill_takes_its_flags_from_the_enemy_skill_map() {
+        let mut metrics = Metrics::default();
+        metrics.enemy_skill_map.insert(
+            77001,
+            axilog_core::analysis::skill_map::SkillMapEntry {
+                name: "Enemy Stunbreak".into(),
+                auto_attack: None,
+                is_swap: false,
+                can_crit: false,
+                is_trait_proc: false,
+                is_gear_proc: false,
+                is_unconditional_proc: false,
+                is_not_accurate: true,
+                is_instant_cast: true,
+            },
+        );
+        let mut cats = CatalogBuilder::default();
+        cats.reference_skill(77001);
+        let out = cats.finish(&metrics, None);
+        assert!(out.skills[&77001].is_instant_cast);
+        assert!(out.skills[&77001].is_not_accurate);
+        assert_eq!(out.skills[&77001].name, "Enemy Stunbreak");
+        // Unreferenced (gate off): the enemy map never adds entries itself.
+        let out = CatalogBuilder::default().finish(&metrics, None);
+        assert!(!out.skills.contains_key(&77001));
     }
 
     #[test]
