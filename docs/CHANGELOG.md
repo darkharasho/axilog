@@ -14,6 +14,26 @@ output, all suites passing).
      heading and fails the Release job (AFTER npm publish) if it finds none. Work in
      progress may sit under `## Unreleased`, but that heading MUST become
      `## vX.Y.Z — YYYY-MM-DD` before the tag is pushed. -->
+## Unreleased
+
+### Added
+- **Enemy players' casts (`targets[].rotation`).** With `--rotation`, every
+  enemy player now gets Elite Insights' `rotation[]`: their casts with
+  times, in the same shape as `players[].rotation`. The native format
+  carries them as enemy-player rows in `blocks.rotation`. NPC targets get
+  none. On a post-rework log checked against EI 3.27, animated casts match
+  exactly (674 of 674) and instant casts come in at 220 of 223. Pre-rework
+  logs have no enemy cast rows from arcdps, so enemies there show instant
+  casts and weapon swaps only.
+  `RESULTS_VERSION` is 6: stored `.axlog` results from earlier versions are
+  re-analyzed.
+
+### Fixed
+- **Instant-cast detection knows enemy specs.** Finders that check a spec
+  (for example "the caster is a Druid") failed for every enemy player. One
+  squad `skillMap` flag changes on the post-rework check log
+  (`isInstantCast` for "You Are All Weaklings!"), and it now matches EI.
+
 ## v1.26.0 — 2026-12-05
 
 ### Added

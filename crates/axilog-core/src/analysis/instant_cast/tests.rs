@@ -1526,3 +1526,29 @@ fn an_unreferenced_buff_is_not_indexed_but_a_referenced_one_always_is() {
     let out = compute(&log, &enc(vec![]), &[with_checks(CHECKS), gain_finder()]);
     assert_eq!(out.len(), 1, "both finders agree on the one cast");
 }
+
+/// Enemy rotation: `Check::Spec` must know enemy PLAYERS' specs too. GW2EI
+/// runs its finders for every actor with a spec, so an enemy Druid's Seed
+/// of Life is an instant cast there; without enemies in the index every
+/// spec-gated finder silently fails for them.
+#[test]
+fn spec_index_covers_enemy_players() {
+    let mut e = enc(vec![player_with(1, "Ranger", "Druid")]);
+    e.enemies.push(crate::model::Enemy {
+        team_id: None, id: 9, instid: 0, name: "Foe".into(), team: "blue".into(),
+        is_player: true, marker: None,
+        profession: Some("Mesmer".into()), elite_spec: Some("Chronomancer".into()),
+        agent_addrs: vec![9, 10],
+    });
+    e.enemies.push(crate::model::Enemy {
+        team_id: None, id: 20, instid: 0, name: "Guard".into(), team: "blue".into(),
+        is_player: false, marker: None, profession: None, elite_spec: None,
+        agent_addrs: vec![20],
+    });
+    let idx = spec_index(&e);
+    let chrono = AgentSpec { base: "Mesmer".into(), elite: "Chronomancer".into() };
+    assert_eq!(idx.get(&9), Some(&chrono));
+    assert_eq!(idx.get(&10), Some(&chrono), "relog addr too");
+    assert!(!idx.contains_key(&20), "NPCs have no spec");
+    assert_eq!(idx.get(&1).map(|s| s.elite.as_str()), Some("Druid"), "squad unchanged");
+}

@@ -119,12 +119,25 @@ struct AgentSpec {
 /// only players have specs at all: a checker asking "was the recipient a
 /// Firebrand" is false for every NPC, which a missing entry gives for
 /// free.
+///
+/// Enemy PLAYERS are included (enemy rotation): GW2EI's finders see every
+/// actor's spec, and without them every spec-gated finder silently failed
+/// for enemy casters. Squad and enemy addrs are disjoint, so this cannot
+/// change a squad lookup. A core-spec enemy's missing elite maps to `""`,
+/// the same encoding `Player::elite_spec` uses.
 fn spec_index(enc: &Encounter) -> BTreeMap<u64, AgentSpec> {
     let mut out = BTreeMap::new();
     for p in &enc.players {
         let spec = AgentSpec { base: p.profession.clone(), elite: p.elite_spec.clone() };
         for &addr in &p.agent_addrs {
             out.insert(addr, spec.clone());
+        }
+    }
+    for e in enc.enemies.iter().filter(|e| e.is_player) {
+        let Some(base) = e.profession.clone() else { continue };
+        let spec = AgentSpec { base, elite: e.elite_spec.clone().unwrap_or_default() };
+        for &addr in &e.agent_addrs {
+            out.entry(addr).or_insert_with(|| spec.clone());
         }
     }
     out

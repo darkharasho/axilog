@@ -10,11 +10,11 @@ use axilog_api::{json_bytes, render, Outputs};
 use sha2::{Digest, Sha256};
 
 /// The `RESULTS_VERSION` that `EXPECTED` was generated at.
-const HASHED_AT: u32 = 5;
+const HASHED_AT: u32 = 6;
 
 /// (`.axlog` name, native sha256 hex, ei sha256 hex)
 const EXPECTED: &[(&str, &str, &str)] = &[
-    ("wvw-small.anon.axlog", "5dbfb19dde4996f46e16852a10652302303f92690e8cdb77296f2daeeb26f57c", "0746f63ea2a361c7bdfdea0020c68e6ec82543538eb89a6a0468e066d1e4b160"),
+    ("wvw-small.anon.axlog", "1341f3436a44a4466a58dfb3e54162b15b9561472456a70e978cbec5791be34d", "9f3ac710d1132f35ffdef2bcd729f72110caa6b7965c4bdd87fbc85f86c457f0"),
     ("fractal-kanaxai-wipe.anon.axlog", "dba5749e3ec3ad6c425e512dc67399b651b30a2e462e5e4fb43141268193d585", "20b1d7e6e00eeb03a9f6387f438c3237494496da2a2437ea71881f5501c358ee"),
     ("fractal-whispering-shadow-kill.anon.axlog", "3220fdff7cd5364fa9ee981262d4cdeca010a2410c79c845173f5c4f2e18e2a1", "5ea3c2a3ab85bb5e8158ca3ee634503761e1d540ef59d4fae55250a982b105f5"),
     ("golem-kitty-abort-1.anon.axlog", "3acf66a4eca42af898302dfabc8a262263e624f7e53de057f5f9d073eabacd06", "18987965293f8037576ce60f48890d7cfcb5244d15d13691e0aa63a190cc4b3a"),

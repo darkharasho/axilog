@@ -729,6 +729,35 @@ fn ei_catalog_key(prefix: char, id: i64) -> String {
     format!("{prefix}{id}")
 }
 
+/// GW2EI's `rotation[]` from a native, flat, cast-ordered cast list --
+/// shared by `players[].rotation` and `targets[].rotation`.
+///
+/// EI's list is grouped by skill id. Both orderings come out identical to
+/// the legacy shape without a sort: the groups land in skill-id order
+/// because the `BTreeMap` puts them there, and the casts inside each group
+/// stay in time order because the native list is already sorted by
+/// `(cast_time_ms, skill_id)`.
+fn ei_rotation_json(casts: &[axilog_schema::v1::blocks::activity::CastRow]) -> Value {
+    let mut by_skill: std::collections::BTreeMap<u32, Vec<Value>> = std::collections::BTreeMap::new();
+    for c in casts {
+        by_skill.entry(c.skill_id).or_default().push(json!({
+            "castTime": c.cast_time_ms,
+            "duration": c.duration_ms,
+            "timeGained": c.time_gained_ms,
+            "quickness": c.quickness,
+        }));
+    }
+    let rotation: Vec<Value> = by_skill
+        .into_iter()
+        // `as i32`: GW2EI's pseudo skill ids are NEGATIVE (`-2` weapon
+        // swap, and the instant-cast catalog's own set), carried through
+        // this project's unsigned `skill_id` as the same bit pattern.
+        // Identity for every real id. See `ei_skill_id`.
+        .map(|(skill_id, skills)| json!({ "id": ei_skill_id(skill_id), "skills": skills }))
+        .collect();
+    json!(rotation)
+}
+
 /// One skill id, back in the SIGNED space real EI writes it in.
 ///
 /// GW2EI's synthetic skills live at negative ids (`SkillIDs.WeaponSwap =
@@ -2136,27 +2165,8 @@ fn ei_doc<'a>(report: &'a ReportV1, replay: EiReplayInput<'a>) -> EiDoc<'a> {
         // and the casts inside each group stay in time order because the
         // native list is already sorted by `(cast_time_ms, skill_id)`.
         if let Some(casts) = n_rotation.and_then(|r| r.casts.as_ref()) {
-            let mut by_skill: std::collections::BTreeMap<u32, Vec<Value>> =
-                std::collections::BTreeMap::new();
-            for c in casts {
-                by_skill.entry(c.skill_id).or_default().push(json!({
-                    "castTime": c.cast_time_ms,
-                    "duration": c.duration_ms,
-                    "timeGained": c.time_gained_ms,
-                    "quickness": c.quickness,
-                }));
-            }
-            let rotation_json: Vec<Value> = by_skill
-                .into_iter()
-                // `as i32`: GW2EI's pseudo skill ids are NEGATIVE (`-2`
-                // weapon swap, and the instant-cast catalog's own set),
-                // carried through this project's unsigned `skill_id` as
-                // the same bit pattern. Identity for every real id, which
-                // is well under `i32::MAX`. See `ei_skill_id`.
-                .map(|(skill_id, skills)| json!({ "id": ei_skill_id(skill_id), "skills": skills }))
-                .collect();
             let obj = v.as_object_mut().expect("player value is always a JSON object");
-            obj.insert("rotation".to_string(), json!(rotation_json));
+            obj.insert("rotation".to_string(), ei_rotation_json(casts));
         }
         // `damageModifiers` / `incomingDamageModifiers` /
         // `damageModifiersTarget` / `incomingDamageModifiersTarget` (M16,
@@ -2448,6 +2458,17 @@ fn ei_doc<'a>(report: &'a ReportV1, replay: EiReplayInput<'a>) -> EiDoc<'a> {
         if let Some(instid) = entity.and_then(|e| e.instid) {
             let obj = t.as_object_mut().expect("target value is always a JSON object");
             obj.insert("instanceID".to_string(), Value::from(instid));
+        }
+        // `rotation[]` (enemy rotation): the enemy-player twin of
+        // `players[].rotation`, read off the same native block. The native
+        // builder only writes enemy rows for enemy PLAYERS and only with
+        // `--rotation`, so presence alone decides the key.
+        if let Some(casts) = entity_id
+            .and_then(|id| report.blocks.rotation.as_ref()?.by_entity.get(id))
+            .and_then(|r| r.casts.as_ref())
+        {
+            let obj = t.as_object_mut().expect("target value is always a JSON object");
+            obj.insert("rotation".to_string(), ei_rotation_json(casts));
         }
         if is_player {
             if let Some(track) = enemy_track.as_mut().and_then(|it| it.next()) {
