@@ -444,6 +444,16 @@ pub struct Metrics { pub players: Vec<PlayerMetrics>, pub timeline: Timeline,
     /// than paid for as its own pass (MPERF: that loop already walks every
     /// event with the same statechange/activation/buffremove skip).
     pub enemy_damage_out: BTreeMap<u64, u64>,
+    /// Per-enemy-PLAYER rotation, keyed by `Enemy.id` -- the same three
+    /// cast families `PlayerMetrics::rotation` carries (see
+    /// `rotation::build`), folded across an enemy's relog addrs. Only
+    /// enemies with at least one cast have an entry; NPCs never do.
+    /// Always computed, like the player side; `--rotation` gates OUTPUT.
+    ///
+    /// What arcdps records for enemies limits it: pre-rework logs carry no
+    /// enemy cast rows (instant casts and weapon swaps only), post-rework
+    /// logs carry starts but no stops (`docs/enemy-cast-census.md`).
+    pub enemy_rotation: BTreeMap<u64, rotation::RotationMetrics>,
     /// Best-effort skillMap (M14, Task 2) -- see `skill_map`'s module doc.
     /// Scoped to only the skill ids squad players' `skill_damage`/
     /// `rotation`/tracked-boons actually reference, not a dump of the whole
@@ -771,11 +781,29 @@ pub fn analyze_with_registry(
     // rows on a WvW log) and two consumers need it: `rotation::build` for
     // the instant half of `InitCastEvents`, `skill_map::build` for the
     // `is_instant_cast` flag.
-    let animated_casts = rotation::animated(raw, &addr_to_rep);
+    //
+    // Enemy PLAYERS ride the same three passes (GW2EI runs one cast
+    // pipeline for every actor), folded onto `Enemy.id` the way every
+    // other enemy pass folds relogs. Squad and enemy addrs are disjoint,
+    // so one combined map serves both and the result splits by rep.
+    // NPC enemies are left out: EI emits no rotation for them in WvW.
+    let enemy_player_ids: BTreeSet<u64> =
+        enc.enemies.iter().filter(|e| e.is_player).map(|e| e.id).collect();
+    let mut cast_map = addr_to_rep.clone();
+    for e in enc.enemies.iter().filter(|e| e.is_player) {
+        for &a in &e.agent_addrs {
+            cast_map.entry(a).or_insert(e.id);
+        }
+    }
+    let animated_casts = rotation::animated(raw, &cast_map);
     let instant_finders: Vec<instant_cast::FinderDef> =
         instant_cast::catalog::all().into_iter().copied().collect();
     let instants = instant_cast::compute(raw, enc, &instant_finders, &animated_casts);
-    let rotation_by_rep = rotation::build(raw, animated_casts, &instants);
+    let mut rotation_by_rep = rotation::build(raw, animated_casts, &instants);
+    let enemy_rotation: BTreeMap<u64, rotation::RotationMetrics> = enemy_player_ids
+        .iter()
+        .filter_map(|id| rotation_by_rep.remove(id).map(|r| (*id, r)))
+        .collect();
     for p in &mut players {
         if let Some(r) = rotation_by_rep.get(&p.agent_addr) {
             p.rotation = r.clone();
@@ -885,7 +913,7 @@ pub fn analyze_with_registry(
         .collect();
     let boon_sources = boon_sources::compute(enc, raw, &players);
     Metrics { players, timeline, boons, boon_uptime, boon_generation, boon_sources, warnings, healing_extension,
-        combat_participant_enemies, instance_ids, enemy_damage_out, skill_map, log_skill_names }
+        combat_participant_enemies, instance_ids, enemy_damage_out, enemy_rotation, skill_map, log_skill_names }
 }
 
 #[cfg(test)]
@@ -996,6 +1024,52 @@ mod tests {
         assert_eq!(metrics.players[0].damage_total, 350, "both addrs' damage counted");
         assert_eq!(metrics.players[0].per_enemy.len(), 1, "folded into one per_enemy entry");
         assert_eq!(metrics.players[0].per_enemy[0], (9, 350), "keyed by the representative enemy id");
+    }
+
+    /// Enemy rotation: an enemy PLAYER's casts (here weapon swaps, the
+    /// simplest family) fold across its relog addrs onto `Enemy.id`; an NPC
+    /// enemy gets no rotation; the squad player's own rotation is untouched.
+    #[test]
+    fn enemy_rotation_folds_relog_addrs_and_skips_npcs() {
+        let player = Player { team_id: None,
+            agent_addr: 1, account: ":A.1".into(), character: "A".into(),
+            profession: "Thief".into(), elite_spec: "".into(), team: "red".into(),
+            subgroup: 1, in_squad: true, commander: false, marker: None, commander_tag: None, guild_id: None,
+            agent_addrs: vec![1],
+        };
+        let enc = Encounter {
+            kind: "wvw".into(), pve: None, map: "".into(), duration_ms: 2000,
+            build: "".into(), revision: 1, recorded_by: None, teams: vec![],
+            players: vec![player],
+            enemies: vec![
+                Enemy { team_id: None, id: 9, instid: 0, name: "Foe".into(), team: "blue".into(),
+                    is_player: true, marker: None,
+                    profession: Some("Necromancer".into()), elite_spec: Some("Reaper".into()),
+                    agent_addrs: vec![9, 10] },
+                Enemy { team_id: None, id: 20, instid: 0, name: "Guard".into(), team: "blue".into(),
+                    is_player: false, marker: None, profession: None, elite_spec: None,
+                    agent_addrs: vec![20] },
+            ],
+            markers: vec![], ground_markers: vec![], tick_rate: None, objectives: Vec::new(), started_at_unix: None, log_start_ms: 0, map_id: None,
+        };
+        fn swap(src: u64, time: u64) -> RawEvent {
+            let mut e = strike(src, 0, 0);
+            e.time = time;
+            e.is_statechange = crate::evtc::event::sc::WEAPON_SWAP;
+            e
+        }
+        let raw = raw_from(vec![
+            swap(1, 100),
+            swap(9, 200),  // enemy, pre-relog addr
+            swap(10, 900), // enemy, post-relog addr
+            swap(20, 300), // NPC
+        ]);
+        let m = analyze(&enc, &raw);
+        assert_eq!(m.enemy_rotation.len(), 1, "only the enemy player");
+        let foe = m.enemy_rotation.get(&9).expect("keyed by Enemy.id");
+        assert_eq!(rotation::total_casts(foe), 2, "both relog addrs fold in");
+        assert!(!m.enemy_rotation.contains_key(&20), "NPCs get no rotation");
+        assert_eq!(rotation::total_casts(&m.players[0].rotation), 1, "squad rotation unchanged");
     }
 
     /// M10 Task 3: `Metrics::combat_participant_enemies` keeps every enemy

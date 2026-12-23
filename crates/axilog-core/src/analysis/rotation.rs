@@ -3,9 +3,10 @@
 //! Reproduces GW2EI's `rotation[]` (the
 //! `JsonRotation`/`JsonRotation.JsonSkill` shape:
 //! `{ id, skills: [{ castTime, duration, timeGained, quickness }] }`),
-//! grouped by skill id, one entry per squad player (account-folded via
-//! `addr_to_rep`, same convention as every other per-player pass in this
-//! module).
+//! grouped by skill id, one entry per caster in the addr->rep map the
+//! caller passes: squad players (account-folded via `addr_to_rep`, same
+//! convention as every other per-player pass in this module) and, since
+//! enemy rotation, enemy players folded onto `Enemy.id`.
 //!
 //! # Wire-level source (verified against the live arcdps EVTC reference,
 //! `curl https://www.deltaconnected.com/arcdps/evtc/README.txt`, 2026-08-09)
@@ -78,8 +79,8 @@
 //!     exhausted -> flushed as START-ONLY too.
 //!   - Per skill id, immediately after building that skill's cast list:
 //!     `RemoveAll(x => x.Caster.IsPlayer && x.ActualDuration <= 1)` --
-//!     every cast this module ever builds is for a squad player, so this
-//!     always applies (a near-zero-duration animation, e.g. a double-fired
+//!     every cast this module ever builds is for a player (squad or
+//!     enemy), so this always applies (a near-zero-duration animation, e.g. a double-fired
 //!     activation byte, is dropped entirely).
 //!   - THEN, across ALL skill ids for one caster together: sort by time,
 //!     and for every ADJACENT pair, trim (`CutAt`) the earlier cast's
@@ -836,9 +837,9 @@ pub fn cast_boundary(e: &RawEvent, post_era: bool) -> Option<CastBoundary> {
 /// The animated-cast pipeline on its own: everything [`build`] does except
 /// the instant-cast and weapon-swap merge.
 ///
-/// Covers every squad player addr present in `addr_to_rep` (i.e. every
-/// squad player, account-folded onto its representative addr -- see the
-/// module doc's "Account folding" section).
+/// Covers every addr present in `addr_to_rep`: squad players folded onto
+/// their representative addr (see the module doc's "Account folding"
+/// section) and enemy players folded onto `Enemy.id`.
 pub fn animated(raw: &RawLog, addr_to_rep: &BTreeMap<u64, u64>) -> AnimatedCasts {
     let t0 = raw.log_start_ms() as i64;
     let log_end_rel = raw.events.last().map(|e| e.time as i64 - t0).unwrap_or(0);
@@ -1195,13 +1196,13 @@ mod tests {
     }
 
     #[test]
-    fn non_squad_source_is_ignored() {
+    fn caster_outside_the_map_is_ignored() {
         let events = vec![
             RawEvent { time: 0, src_agent: 42, skillid: 500, is_activation: 1, value: 1000, buff_dmg: 1000, ..base_event() },
             RawEvent { time: 1000, src_agent: 42, skillid: 500, is_activation: 5, value: 1000, buff_dmg: 1000, ..base_event() },
         ];
         let raw = raw_from("20260114", events);
-        let out = build(&raw, animated(&raw, &addr_map(&[1])), &[]); // 42 not in squad
+        let out = build(&raw, animated(&raw, &addr_map(&[1])), &[]); // 42 not in the map
         assert!(out.get(&1).map(|r| r.is_empty()).unwrap_or(true));
         assert!(!out.contains_key(&42));
     }

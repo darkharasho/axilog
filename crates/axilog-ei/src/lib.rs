@@ -3085,7 +3085,7 @@ mod tests {
             // enemy 10 for being an NPC (not for being idle) -- the two
             // filters happen to agree on this fixture, but they are
             // independent; see `maps_core_ei_fields` below.
-            combat_participant_enemies: [9u64].into_iter().collect(), instance_ids: Default::default(), enemy_damage_out: Default::default(), skill_map: Default::default(), log_skill_names: Default::default()};
+            combat_participant_enemies: [9u64].into_iter().collect(), instance_ids: Default::default(), enemy_damage_out: Default::default(), enemy_rotation: Default::default(), skill_map: Default::default(), log_skill_names: Default::default()};
         (enc, m)
     }
 
@@ -3267,7 +3267,7 @@ mod tests {
         boon_uptime.insert((1u64, buffs::QUICKNESS), BoonUptime { presence_pct: 42.0, avg_stacks: 0.0 });
         let mut boon_generation = std::collections::BTreeMap::new();
         boon_generation.insert((1u64, buffs::MIGHT), GenerationStats { self_pct: 1.5, group_pct: 2.0, squad_pct: 3.0, self_wasted: 0.5, group_wasted: 0.25, squad_wasted: 0.125 });
-        let m = Metrics{ instance_ids: Default::default(), enemy_damage_out: Default::default(),
+        let m = Metrics{ instance_ids: Default::default(), enemy_damage_out: Default::default(), enemy_rotation: Default::default(),
             players: vec![PlayerMetrics{agent_addr:1,
                 support: SupportMetrics { cleanses: 5, cleanses_self: 2, cleanses_minions: 3, strips: 7, strips_duration_ms: 12345, resurrects: 1, ..Default::default() },
                 ..Default::default()}],
