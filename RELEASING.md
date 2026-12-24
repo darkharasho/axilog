@@ -216,15 +216,13 @@ release needs both to agree.
    later. Two layers now prevent a third: the refresh is automatic, and
    `scripts/check-versions.sh` fails on stubbed entries either way.
 
-   The job bails out rather than guessing in three cases, each of which just leaves the
+   The job bails out rather than guessing in two cases, each of which just leaves the
    lock stale (fix it by re-running the job, or by doing the old manual `npm install
    --package-lock-only` on `main`):
    - `main` has already moved to a newer version than the tag being released — the newer
      release's own refresh will do the work.
    - A pinned platform package never appears on the registry within 5 minutes.
      Regenerating then would write the exact stub this job exists to prevent.
-   - `NPM_TOKEN` is unset, so `npm-publish` published nothing and there is no new
-     registry state to lock.
 
    Residual window to accept: `main`'s `npm ci` legs are red between the step-4 tag push
    and this commit — roughly the length of one release run, rather than until someone
@@ -286,11 +284,18 @@ release warrants it.
 
 - **npm** (`npm-publish` job in `release.yml`): only runs on a real tag **push** (never
   on `workflow_dispatch`, even one pointed at an existing tag — see the workflow's
-  header comment) and requires the `NPM_TOKEN` repository secret (an npm
-  automation/publish token with publish rights on the `axiapps` org). Publishes every
-  packed tarball (`@axiapps/axilog` + the 5 platform packages) with `--access public`,
-  skipping any name@version that is already on the registry (idempotent re-runs).
-  Without the secret, the step logs a clear skip message and exits successfully.
+  header comment) and uses npm **trusted publishing** (OIDC): no token secret at all.
+  Each of the 6 packages (`@axiapps/axilog` + the 5 platform packages) has a trusted
+  publisher on npmjs.com (package Settings → Trusted publishing → GitHub Actions) set to
+  user `darkharasho`, repository `axilog`, workflow `release.yml`, no environment,
+  with "npm publish" allowed. The job needs `id-token: write`, npm >= 11.5.1 and
+  Node >= 22.14. Publishes every packed tarball with `--access public`, skipping any
+  name@version already on the registry (idempotent re-runs). A package without its
+  trusted publisher entry fails with `E404 Not Found` on the PUT; adding a new
+  platform package means adding its trusted publisher too (a brand-new package's
+  first version has to be published by hand before npm lets you configure it).
+  This replaced the old `NPM_TOKEN` secret: tokens expired every few months, and from
+  January 2027 npm stops 2FA-bypass tokens from publishing at all.
 - **PyPI** (`pypi-publish.yml`, separate workflow): fires on the GitHub Release
   `published` event and uses **trusted publishing** (OIDC) — no token secret at all.
   The trusted-publisher config on PyPI is bound to the repo + the exact workflow
