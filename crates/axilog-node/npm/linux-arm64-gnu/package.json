@@ -1,6 +1,10 @@
 {
   "name": "@axiapps/axilog-linux-arm64-gnu",
   "version": "1.27.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/darkharasho/axilog.git"
+  },
   "cpu": [
     "arm64"
   ],

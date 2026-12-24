@@ -291,7 +291,9 @@ release warrants it.
   with "npm publish" allowed. The job needs `id-token: write`, npm >= 11.5.1 and
   Node >= 22.14. Publishes every packed tarball with `--access public`, skipping any
   name@version already on the registry (idempotent re-runs). A package without its
-  trusted publisher entry fails with `E404 Not Found` on the PUT; adding a new
+  trusted publisher entry fails with `E404 Not Found` on the PUT, and one whose
+  `package.json` lacks `repository.url` (it must name this repo) fails provenance
+  verification with `E422`; adding a new
   platform package means adding its trusted publisher too (a brand-new package's
   first version has to be published by hand before npm lets you configure it).
   This replaced the old `NPM_TOKEN` secret: tokens expired every few months, and from
