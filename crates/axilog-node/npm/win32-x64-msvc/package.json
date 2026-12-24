@@ -1,6 +1,10 @@
 {
   "name": "@axiapps/axilog-win32-x64-msvc",
   "version": "1.27.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/darkharasho/axilog.git"
+  },
   "cpu": [
     "x64"
   ],
