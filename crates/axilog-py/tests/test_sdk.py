@@ -47,9 +47,10 @@ CLI_BIN = os.path.join(REPO_ROOT, "target", "debug", "axilog")
 # calibration tests' own tolerance windows.
 EXPECTED_PLAYER_COUNT = 41
 EXPECTED_SQUAD_DAMAGE_TOTAL = 2138414
+# 801 / 97 before EI 3.32+ credited minion cleanses to their owner.
 EXPECTED_SUPPORT_SUMS = {
-    "cleanses": 801,
-    "cleanses_self": 97,
+    "cleanses": 904,
+    "cleanses_self": 109,
     "strips": 437,
     "resurrects": 6,
 }
@@ -86,7 +87,7 @@ def sum_by(items, key):
 # non-squad friendly players -- 41 on this fixture, which is also what the
 # golden EI export's `players` length and `parse_file_ei` report. The two
 # roles have to stay split: the squad alone accounts for all 2,138,414
-# damage but only 776 of the 801 cleanses.
+# damage but only 879 of the 904 cleanses.
 PLAYER_ROLES = frozenset(("squad", "friendly_player"))
 
 

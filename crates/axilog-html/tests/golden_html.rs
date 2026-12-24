@@ -93,10 +93,12 @@ fn embedded_json_contains_calibrated_support_sums() {
         players.iter().map(|p| p["support"][field].as_u64().unwrap()).sum()
     };
 
-    assert_eq!(sum_field("cleanses"), 801, "cleanses sum drifted from the calibrated golden value");
+    // 801 / 97 before EI 3.32+ credited minion cleanses to their owner
+    // (see `crates/axilog-core/tests/support_golden.rs`).
+    assert_eq!(sum_field("cleanses"), 904, "cleanses sum drifted from the calibrated golden value");
     assert_eq!(
         sum_field("cleanses_self"),
-        97,
+        109,
         "cleanses_self sum drifted from the calibrated golden value"
     );
     assert_eq!(sum_field("strips"), 437, "strips sum drifted from the calibrated golden value");

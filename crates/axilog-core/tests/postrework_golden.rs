@@ -202,8 +202,22 @@ fn postrework_fixture_matches_ei_json_when_present() {
     let golden_strips = golden["squadBoonStrips"].as_i64().expect("squadBoonStrips") as u64;
     let golden_resurrects = golden["squadResurrects"].as_i64().expect("squadResurrects") as u64;
 
-    assert_eq!(squad_cleanses, golden_cleanses, "squad condiCleanse");
-    assert_eq!(squad_cleanses_self, golden_cleanses_self, "squad condiCleanseSelf");
+    // EI 3.32+ credits cleanses done by a player's minions to the player
+    // (commit a3ccabd; see `support::credited_remover`). This golden is an
+    // EI 3.27 export, so axilog now reads higher by the minion removals
+    // alone: 674 condition remove-all rows on this log have a minion
+    // remover, all resolving to a player master (same species as on the
+    // committed fixture -- Frost Spirit, bears). The delta is pinned, not
+    // EI-verified: no EI 3.32+ export of this capture exists here. The
+    // committed fixture's delta IS verified against EI 3.34.1
+    // (`support_golden.rs`).
+    const EI_332_MINION_DELTA: (u64, u64) = (525, 32);
+    assert_eq!(squad_cleanses, golden_cleanses + EI_332_MINION_DELTA.0, "squad condiCleanse");
+    assert_eq!(
+        squad_cleanses_self,
+        golden_cleanses_self + EI_332_MINION_DELTA.1,
+        "squad condiCleanseSelf"
+    );
     assert_eq!(squad_strips, golden_strips, "squad boonStrips");
     assert_eq!(squad_resurrects, golden_resurrects, "squad resurrects");
 
@@ -222,7 +236,7 @@ fn postrework_fixture_matches_ei_json_when_present() {
     println!(
         "postrework_fixture_matches_ei_json: duration_ms={duration_ms} (golden \
          {golden_duration_ms}), squad_damage={squad_damage} (golden {golden_squad_damage}), \
-         support=({squad_cleanses}/{squad_cleanses_self}/{squad_strips}/{squad_resurrects}) exact"
+         support=({squad_cleanses}/{squad_cleanses_self}/{squad_strips}/{squad_resurrects}) exact (cleanses incl. EI 3.32+ minion delta)"
     );
 }
 

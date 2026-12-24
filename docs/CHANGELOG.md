@@ -14,6 +14,22 @@ output, all suites passing).
      heading and fails the Release job (AFTER npm publish) if it finds none. Work in
      progress may sit under `## Unreleased`, but that heading MUST become
      `## vX.Y.Z — YYYY-MM-DD` before the tag is pushed. -->
+## Unreleased
+
+### Changed
+- **Minions' cleanses and strips count for their owner.** Elite Insights
+  3.32 started crediting condition cleanses and boon strips done by a
+  player's pets, spirits and other minions to that player, and AxiLog now
+  does the same. A minion cleansing its own master counts as the master's
+  self-cleanse. On the committed sample the 37 squad members go from
+  776 / 97 to 879 / 109 cleanses, the same as EI 3.34.1; all of it comes
+  from five Druids' Frost Spirit and bears. Stats that read the same strips
+  (the squad strip timeline, per-player strip series, down contribution)
+  follow along. This now reads above the in-game arcdps meter's
+  player-only setting rather than slightly under it.
+  `RESULTS_VERSION` is 8: stored `.axlog` results from earlier versions are
+  re-analyzed.
+
 ## v1.27.0 — 2026-12-23
 
 ### Added

@@ -16,6 +16,17 @@
 //! see `analysis::support::apply`'s doc comment for the two ground-truth
 //! findings, verified against the real deployed GW2EIEvtcParser.dll via a
 //! decompiled/live C# harness, that were required to reach exact parity).
+//!
+//! **EI 3.32+ minion credit.** The golden is a pre-3.32 EI export. EI 3.32
+//! (commit a3ccabd) started crediting cleanses done by a player's minions
+//! to that player, and axilog follows it. On this fixture that moves only
+//! the five Druids (Frost Spirit and their bears), by exactly
+//! [`EI_332_MINION_DELTA`]: an independent EI 3.34.1 run of this same
+//! committed fixture sums the 37 squad members to 879 / 109, against the
+//! golden's 776 / 97 (reported by SimpleHonors, who traced all 115 extra
+//! removals to those Druids). So the check is: every other cell exact, the
+//! Druids' cleanse cells only ever higher, and their increases summing to
+//! that delta exactly.
 
 use axilog_core::analysis::analyze;
 use axilog_core::evtc::{anon_account, decode_raw};
@@ -59,6 +70,10 @@ struct Mismatch {
     golden: i64,
 }
 
+/// `(condiCleanse, condiCleanseSelf)` EI 3.32+ adds on this fixture over
+/// the pre-3.32 golden: EI 3.34.1's 879 / 109 minus 776 / 97, squad only.
+const EI_332_MINION_DELTA: (i64, i64) = (103, 12);
+
 fn check_support_matches_ei_golden(bytes: &[u8], golden: &serde_json::Value) {
     let raw = decode_raw(bytes).expect("decode WvW fixture");
     let enc = resolve(&raw);
@@ -77,26 +92,35 @@ fn check_support_matches_ei_golden(bytes: &[u8], golden: &serde_json::Value) {
     let golden_strips = golden["squadBoonStrips"].as_i64().expect("squadBoonStrips");
     let golden_resurrects = golden["squadResurrects"].as_i64().expect("squadResurrects");
 
-    assert_eq!(squad_cleanses, golden_cleanses as u64, "squad condiCleanse");
-    assert_eq!(squad_cleanses_self, golden_cleanses_self as u64, "squad condiCleanseSelf");
+    assert_eq!(squad_cleanses, (golden_cleanses + EI_332_MINION_DELTA.0) as u64, "squad condiCleanse");
+    assert_eq!(
+        squad_cleanses_self,
+        (golden_cleanses_self + EI_332_MINION_DELTA.1) as u64,
+        "squad condiCleanseSelf"
+    );
     assert_eq!(squad_strips, golden_strips as u64, "squad boonStrips");
     assert_eq!(squad_resurrects, golden_resurrects as u64, "squad resurrects");
     assert_eq!(
         (squad_cleanses, squad_cleanses_self, squad_strips, squad_resurrects),
-        (801, 97, 437, 6),
-        "squad support totals must match the M3 Task 3 brief's exact calibration targets"
+        (904, 109, 437, 6),
+        "squad support totals: the M3 Task 3 targets (801/97/437/6) plus EI 3.32+'s minion delta"
     );
 
     // Per-player: join by raw agent-table index (same method as
     // `boons_golden.rs`), assert exact per-account match.
     let golden_players = golden["players"].as_array().expect("players array");
     let mut support_by_account: HashMap<String, &serde_json::Value> = HashMap::new();
+    let mut druids: std::collections::HashSet<String> = std::collections::HashSet::new();
     for p in golden_players {
         let account = p["account"].as_str().expect("account").to_string();
+        if p["profession"].as_str() == Some("Druid") {
+            druids.insert(account.clone());
+        }
         if let Some(support) = p.get("support") {
             support_by_account.insert(account, support);
         }
     }
+    let mut minion_delta = (0i64, 0i64);
 
     let by_addr: HashMap<u64, &axilog_core::model::Player> =
         enc.players.iter().map(|p| (p.agent_addr, p)).collect();
@@ -128,7 +152,17 @@ fn check_support_matches_ei_golden(bytes: &[u8], golden: &serde_json::Value) {
             ("resurrects", pm.support.resurrects, support["resurrects"].as_i64().unwrap()),
         ];
         for (field, ours, golden_v) in checks {
-            if ours as i64 != golden_v {
+            let diff = ours as i64 - golden_v;
+            // EI 3.32+ minion credit: Druid cleanse cells may only rise.
+            if diff > 0 && druids.contains(&key) && field == "condiCleanse" {
+                minion_delta.0 += diff;
+                continue;
+            }
+            if diff > 0 && druids.contains(&key) && field == "condiCleanseSelf" {
+                minion_delta.1 += diff;
+                continue;
+            }
+            if diff != 0 {
                 mismatches.push(Mismatch { account: key.clone(), field, ours, golden: golden_v });
             }
         }
@@ -137,6 +171,11 @@ fn check_support_matches_ei_golden(bytes: &[u8], golden: &serde_json::Value) {
     assert!(
         joined >= 30,
         "expected at least 30 accounts to join to the support-augmented golden fixture, got {joined}"
+    );
+
+    assert_eq!(
+        minion_delta, EI_332_MINION_DELTA,
+        "Druid minion-credit increases must sum to EI 3.34's delta on this fixture"
     );
 
     if !mismatches.is_empty() {
@@ -153,8 +192,8 @@ fn check_support_matches_ei_golden(bytes: &[u8], golden: &serde_json::Value) {
     }
 
     println!(
-        "support_matches_ei_golden: squad totals exact (801/97/437/6), {joined} accounts joined, \
-         0 per-player mismatches"
+        "support_matches_ei_golden: squad totals exact (904/109/437/6), {joined} accounts joined, \
+         0 per-player mismatches, Druid minion delta {minion_delta:?}"
     );
 }
 

@@ -112,7 +112,7 @@ pub fn timeline_with_registry(
     // equal the squad total on fixtures that never exercise that case.
     //
     // EMPTY on purpose, unlike `entity_series::build`'s real `addr_to_rep`:
-    // `outgoing_boon_strips` keys its output map on `rep(e.dst_agent)`, and
+    // `outgoing_boon_strips` keys its output map on `rep(credited remover)`, and
     // with an empty map `rep` is the identity, so the key is the RAW
     // `dst_agent` address. The `squad.contains(&remover)` filter below is
     // therefore checking raw-address membership, which is correct today
@@ -127,7 +127,7 @@ pub fn timeline_with_registry(
     // and to the `support`/`defenses` scalars they all claim to agree with.
     let addr_to_rep: BTreeMap<u64, u64> = BTreeMap::new();
     for (remover, events) in
-        crate::analysis::support::outgoing_boon_strips(raw, enemies, &addr_to_rep)
+        crate::analysis::support::outgoing_boon_strips(raw, enemies, &addr_to_rep, registry)
     {
         if !squad.contains(&remover) {
             continue;

@@ -271,13 +271,18 @@ pub struct SupportMetrics {
 /// 4568's Ranger pet's OWN 28 separate condition-`ALL`-removals (a real,
 /// distinct in-game mechanic on this profession) up to the owner inflated
 /// this project's original implementation to 97, an over-count the harness
-/// definitively traced to exactly this cause (28 = 97 - 69). A player's pet
-/// performing a cleanse/strip is consequently NOT credited to anyone in this
-/// project's `SupportMetrics` (mirrors GW2EI: pets have no `players[]` JSON
-/// row of their own to receive that credit either). This is DIFFERENT from
-/// `damage`/`cc`, which correctly pet-credit their own stats -- confirmed
-/// this isn't a blanket "never pet-credit" rule but a per-statistic one,
-/// specific to how GW2EI's own accelerator happens to be keyed for this one.
+/// definitively traced to exactly this cause (28 = 97 - 69).
+///
+/// **Superseded by GW2EI 3.32 (commit a3ccabd).** That finding held for the
+/// EI build it was measured against (3.31 and earlier). EI 3.32 appends
+/// every minion's remove-all rows to its owner's list, so a pet's cleanse
+/// or strip IS now the owner's, and this module follows it through
+/// [`credited_remover`]. The raw `dst_agent` reading above is still how a
+/// non-minion remover is identified; only a remover with a resolvable
+/// master is redirected. Confirmed against an EI 3.34.1 run of the committed
+/// fixture: squad 879 / 109 (was 776 / 97), all from five Druids. The
+/// golden JSON stays the pre-3.32 export, and
+/// `tests/support_golden.rs` checks the delta explicitly.
 ///
 /// **A second, distinct ground-truth finding: `Encounter::players` contains
 /// real "Non Squad Player" friendlies, and GW2EI credits them ASYMMETRICALLY.**
@@ -394,7 +399,9 @@ pub fn apply_with_registry(
         // Role inversion (Task 1): owner = src_agent, remover = dst_agent --
         // RAW, deliberately NOT pet-master-resolved (see doc comment above).
         let owner = e.src_agent;
-        let remover = e.dst_agent;
+        // EI 3.32+: a minion's removal is its master's (see
+        // [`credited_remover`]).
+        let remover = credited_remover(e, registry, &rep);
         // Remover eligibility is intentionally BROAD (any `enc.players`
         // entry, including the "Non Squad Player" agents `real_players`
         // excludes) -- verified: GW2EI computes a `support[0]` row (as
@@ -403,9 +410,9 @@ pub fn apply_with_registry(
         // `log.PlayerList` membership at all. Only the CROSS-player cleanse
         // recipient check below is `log.PlayerList`-restricted (see doc
         // comment's "Non Squad Player" finding).
-        let Some(&i) = idx.get(&rep(remover)) else { continue };
+        let Some(&i) = idx.get(&remover) else { continue };
         if is_condition {
-            if rep(owner) == rep(remover) {
+            if rep(owner) == remover {
                 // Self-cleanse: verified against `SupportAllStatistics`'s
                 // `to=actor` self-check, which never consults `log.
                 // PlayerList` either (the target IS the actor) -- no
@@ -442,7 +449,7 @@ pub fn apply_with_registry(
         // [`outgoing_boon_strips`] primitive after it, so the count and the
         // duration can never describe different row sets (MEIGAP Task 3e).
     }
-    fold_outgoing_boon_strips(players, raw, enemies, addr_to_rep, &idx);
+    fold_outgoing_boon_strips(players, raw, enemies, addr_to_rep, registry, &idx);
 
     // Resurrects: start-cast events (`is_activation` == Normal(1) or
     // Quickness(2)) of the Resurrect skill, by a squad player. See
@@ -564,10 +571,10 @@ fn apply_post_era(
         // Role inversion (identical to pre-era, see this fn's doc comment):
         // owner = src_agent, remover = dst_agent, BOTH RAW.
         let owner = e.src_agent;
-        let remover = e.dst_agent;
-        let Some(&i) = idx.get(&rep(remover)) else { continue };
+        let remover = credited_remover(e, registry, &rep);
+        let Some(&i) = idx.get(&remover) else { continue };
         if is_condition {
-            if rep(owner) == rep(remover) {
+            if rep(owner) == remover {
                 players[i].support.cleanses_self += 1;
             } else {
                 if !real_players.contains(&owner) {
@@ -593,7 +600,7 @@ fn apply_post_era(
         // See the pre-era loop: strips are folded from the shared
         // primitive below, not counted here.
     }
-    fold_outgoing_boon_strips(players, raw, enemies, addr_to_rep, &idx);
+    fold_outgoing_boon_strips(players, raw, enemies, addr_to_rep, registry, &idx);
 
     // Resurrects (post-era): `sc::ANIMATION_START` cast-start rows for the
     // Resurrect skill, credited by raw `src_agent` (see this fn's doc
@@ -605,6 +612,32 @@ fn apply_post_era(
             }
         }
     }
+}
+
+/// Who a remove-all row is credited to: the remover's MASTER when the
+/// remover is a minion (pet, spirit, clone -- `dst_master_instid` set and
+/// resolvable at the row's time), otherwise the remover itself; either way
+/// account-folded through `rep`.
+///
+/// GW2EI 3.32+ (`SingleActorBuffsHelper`, commit a3ccabd, "added minions
+/// to GetBuffRemoveAllEventsByByIDInternal accelerator") appends every
+/// minion's `GetBuffRemoveAllDataBySrc` rows to its owner's own list. That
+/// one list feeds both `SupportPerAllyStatistics.FriendlyRemovals`
+/// (cleanses, self-cleanses when `To` is the owner) and `FoeRemovals`
+/// (boon strips), so both credit the master now. Before 3.32 EI keyed the
+/// list on the raw remover only, which this module reproduced until EI
+/// changed. Single-hop, the same resolution `minions::build` uses.
+fn credited_remover(
+    e: &crate::evtc::RawEvent,
+    registry: &crate::analysis::damage::InstidRegistry,
+    rep: &impl Fn(u64) -> u64,
+) -> u64 {
+    if e.dst_master_instid != 0 {
+        if let Some(master) = registry.resolve_at(e.dst_master_instid, e.time) {
+            return rep(master);
+        }
+    }
+    rep(e.dst_agent)
 }
 
 /// Every boon this squad player STRIPPED off an enemy, as `(time_ms,
@@ -629,9 +662,11 @@ fn apply_post_era(
 /// `SupportPerAllyStatistics` iterates `actor.GetBuffRemoveAllEventsByByID`
 /// -- the actor's OWN removals, with no `CreditedBy` fold, no unknown test
 /// and no self test, only the `ToFoe`/`ToUnknown` recipient split. So this
-/// function credits the RAW remover (account-folded), which is exactly
-/// what M3's already-calibrated `strips` count has always done; this
-/// function is a refactoring of that counting, not a change to it.
+/// function credits the remover (account-folded), which is what M3's
+/// calibrated `strips` count has always done. Since GW2EI 3.32 the actor's
+/// own list also holds its minions' removals, so a minion remover is
+/// credited to its master ([`credited_remover`]) -- a direct owner append,
+/// still not the incoming side's `CreditedBy` fold.
 ///
 /// "Foe" is decided by `enemies` membership rather than the row's own
 /// `iff` byte -- the pre-existing, calibrated-exact choice documented on
@@ -642,6 +677,7 @@ pub fn outgoing_boon_strips(
     raw: &RawLog,
     enemies: &BTreeSet<u64>,
     addr_to_rep: &BTreeMap<u64, u64>,
+    registry: &crate::analysis::damage::InstidRegistry,
 ) -> BTreeMap<u64, Vec<(u64, u32, u64)>> {
     let post_era = raw.header.is_post_buff_rework();
     let boon_id_set: BTreeSet<u32> = BOON_IDS.iter().map(|&(id, _, _)| id).collect();
@@ -666,7 +702,7 @@ pub fn outgoing_boon_strips(
         if !enemies.contains(&e.src_agent) {
             continue;
         }
-        out.entry(rep(e.dst_agent)).or_default().push((e.time, e.skillid, e.value.max(0) as u64));
+        out.entry(credited_remover(e, registry, &rep)).or_default().push((e.time, e.skillid, e.value.max(0) as u64));
     }
     out
 }
@@ -678,9 +714,10 @@ fn fold_outgoing_boon_strips(
     raw: &RawLog,
     enemies: &BTreeSet<u64>,
     addr_to_rep: &BTreeMap<u64, u64>,
+    registry: &crate::analysis::damage::InstidRegistry,
     idx: &BTreeMap<u64, usize>,
 ) {
-    for (rep_addr, strips) in outgoing_boon_strips(raw, enemies, addr_to_rep) {
+    for (rep_addr, strips) in outgoing_boon_strips(raw, enemies, addr_to_rep, registry) {
         let Some(&i) = idx.get(&rep_addr) else { continue };
         players[i].support.strips += strips.len() as u32;
         players[i].support.strips_duration_ms +=
@@ -884,7 +921,7 @@ mod tests {
         let enemies: BTreeSet<u64> = [200u64].into_iter().collect();
         let addr_to_rep: BTreeMap<u64, u64> = BTreeMap::new();
 
-        let out = outgoing_boon_strips(&raw, &enemies, &addr_to_rep);
+        let out = outgoing_boon_strips(&raw, &enemies, &addr_to_rep, &crate::analysis::damage::InstidRegistry::build(&raw));
         assert_eq!(out.get(&100).map(Vec::as_slice), Some(&[(4200u64, 740u32, 3000u64)][..]));
     }
 
@@ -914,38 +951,90 @@ mod tests {
         assert_eq!(players[0].support.strips, 0);
     }
 
-    /// A pet-sourced condition-cleanse (remover's raw `dst_agent` is a pet
-    /// whose `dst_master_instid` points back to a squad player) must NOT be
-    /// credited to the owner -- ground-truth-verified deviation from
-    /// `damage::pet_credit_events`'s owner resolution, see `apply`'s doc
-    /// comment (GW2EI's own `GetBuffRemoveAllDataBySrc` groups by the raw,
-    /// un-resolved remover, not `CreditedBy`). Since the pet's own raw addr
-    /// is never a squad player, this event must simply be dropped -- not
-    /// credited to the pet's owner OR anyone else.
-    #[test]
-    fn pet_sourced_cleanse_not_credited_to_owner() {
+    /// A seed row registering squad player 1 at instid 11, then one
+    /// remove-all row of `skill` done by player 1's pet (raw addr 300,
+    /// `dst_master_instid` 11) on `owner`. `build` picks the era.
+    fn pet_remove(build: &str, skill: u32, owner: u64) -> RawLog {
         let mut seed = base_event();
-        seed.src_agent = 1; // owner
+        seed.src_agent = 1;
         seed.src_instid = 11;
         seed.dst_agent = 9;
-
         let mut e = base_event();
         e.time = 100;
-        e.skillid = BLEEDING;
-        e.is_buffremove = buff_remove::ALL;
-        e.src_agent = 2; // owner of the removed Bleeding (a different squad player)
-        e.dst_agent = 300; // pet's own addr (remover)
+        e.skillid = skill;
+        if build >= "20260501" {
+            e.is_statechange = crate::evtc::sc::BUFF_REMOVE_ALL;
+        } else {
+            e.is_buffremove = buff_remove::ALL;
+        }
+        e.src_agent = owner;
+        e.dst_agent = 300; // the pet (remover)
         e.dst_instid = 77;
-        e.dst_master_instid = 11; // points back to owning player's instid
+        e.dst_master_instid = 11; // -> squad player 1
+        e.value = 4000;
+        let mut raw = raw_from(vec![seed, e]);
+        raw.header.build = build.into();
+        raw
+    }
 
-        let raw = raw_from(vec![seed, e]);
-        let mut players = vec![player(1), player(2)];
-        let enc = enc_from(vec![enc_player(1), enc_player(2)]);
-        let enemies: BTreeSet<u64> = BTreeSet::new();
-        let addr_to_rep: BTreeMap<u64, u64> = [(1, 1), (2, 2)].into_iter().collect();
-        apply(&mut players, &raw, &enc, &enemies, &addr_to_rep);
-        assert_eq!(players[0].support.cleanses, 0, "pet-sourced cleanse must NOT credit the owner");
-        assert_eq!(players[1].support.cleanses, 0);
+    /// EI 3.32+ (`SingleActorBuffsHelper`, commit a3ccabd): a remove-all
+    /// done by a player's minion joins that player's own removals. A pet
+    /// cleansing another squad player is the owner's cleanse.
+    #[test]
+    fn pet_cleanse_on_squadmate_credits_owner() {
+        for build in ["20260114", "20260718"] {
+            let raw = pet_remove(build, BLEEDING, 2);
+            let mut players = vec![player(1), player(2)];
+            let enc = enc_from(vec![enc_player(1), enc_player(2)]);
+            let addr_to_rep: BTreeMap<u64, u64> = [(1, 1), (2, 2)].into_iter().collect();
+            apply(&mut players, &raw, &enc, &BTreeSet::new(), &addr_to_rep);
+            assert_eq!(players[0].support.cleanses, 1, "{build}: owner credited");
+            assert_eq!(players[0].support.cleanses_self, 0, "{build}");
+            assert_eq!(players[1].support.cleanses, 0, "{build}");
+        }
+    }
+
+    /// A pet cleansing its own master is the master's SELF-cleanse (EI's
+    /// `to = actor` count now sees the minion's row with `To` = owner).
+    #[test]
+    fn pet_cleanse_on_owner_is_owner_self_cleanse() {
+        for build in ["20260114", "20260718"] {
+            let raw = pet_remove(build, BLEEDING, 1);
+            let mut players = vec![player(1)];
+            let enc = enc_from(vec![enc_player(1)]);
+            let addr_to_rep: BTreeMap<u64, u64> = [(1, 1)].into_iter().collect();
+            apply(&mut players, &raw, &enc, &BTreeSet::new(), &addr_to_rep);
+            assert_eq!(players[0].support.cleanses_self, 1, "{build}");
+            assert_eq!(players[0].support.cleanses, 0, "{build}");
+        }
+    }
+
+    /// The same list feeds EI's foe removals, so a pet stripping an
+    /// enemy's boon is the owner's strip, duration included.
+    #[test]
+    fn pet_strip_credits_owner() {
+        for build in ["20260114", "20260718"] {
+            let raw = pet_remove(build, crate::analysis::buffs::MIGHT, 9);
+            let mut players = vec![player(1)];
+            let enc = enc_from(vec![enc_player(1)]);
+            let enemies: BTreeSet<u64> = [9].into_iter().collect();
+            let addr_to_rep: BTreeMap<u64, u64> = [(1, 1)].into_iter().collect();
+            apply(&mut players, &raw, &enc, &enemies, &addr_to_rep);
+            assert_eq!(players[0].support.strips, 1, "{build}");
+            assert_eq!(players[0].support.strips_duration_ms, 4000, "{build}");
+        }
+    }
+
+    /// A minion whose master is NOT in the squad credits no one.
+    #[test]
+    fn pet_of_non_squad_agent_credits_no_one() {
+        let raw = pet_remove("20260114", BLEEDING, 2);
+        let mut players = vec![player(2)];
+        let enc = enc_from(vec![enc_player(2)]);
+        let addr_to_rep: BTreeMap<u64, u64> = [(2, 2)].into_iter().collect();
+        apply(&mut players, &raw, &enc, &BTreeSet::new(), &addr_to_rep);
+        assert_eq!(players[0].support.cleanses, 0);
+        assert_eq!(players[0].support.cleanses_self, 0);
     }
 
     /// A condition removed FROM a "Non Squad Player" friendly (empty

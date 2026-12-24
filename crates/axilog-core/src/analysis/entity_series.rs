@@ -204,7 +204,7 @@ pub fn build(
         }
     }
 
-    for (rep_addr, strips) in support::outgoing_boon_strips(raw, enemies, addr_to_rep) {
+    for (rep_addr, strips) in support::outgoing_boon_strips(raw, enemies, addr_to_rep, registry) {
         let Some(&i) = idx.get(&rep_addr) else { continue };
         for &(time, _skillid, _ms) in &strips {
             if let Some(b) = bucket(time) { per_player[i].strips[b] += 1; }

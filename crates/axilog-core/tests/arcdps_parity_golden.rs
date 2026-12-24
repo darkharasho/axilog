@@ -16,6 +16,15 @@
 //! the single best evidence the transcription is right: it is a prediction
 //! the implementation could easily have failed, made against a number nobody
 //! tuned it to.
+//!
+//! **EI 3.32+.** EI now credits cleanses done BY a player's minions to the
+//! player (commit a3ccabd), and so does axilog's EI-side `cleanses` /
+//! `cleanses_self`. On this fixture that adds exactly [`EI_332_MINION_DELTA`]
+//! (115, all from five Druids' Frost Spirit and bears; an independent EI
+//! 3.34.1 run confirms the new squad totals). The player-to-player
+//! comparison above is therefore made against the EI total MINUS that
+//! delta, which is the population the arcdps base still describes. The
+//! arcdps-side numbers did not move.
 
 use axilog_core::analysis::analyze;
 use axilog_core::analysis::support::SupportMetrics;
@@ -23,6 +32,10 @@ use axilog_core::evtc::decode_raw;
 use axilog_core::model::resolve;
 
 const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/wvw-small.anon.zevtc");
+
+/// Cleanses (cross + self, all 41 players) EI 3.32+ credits from minions
+/// on this fixture: 1013 - 898.
+const EI_332_MINION_DELTA: u32 = 115;
 
 fn totals() -> SupportMetrics {
     let bytes = std::fs::read(FIXTURE).expect("read committed fixture");
@@ -50,8 +63,9 @@ fn totals() -> SupportMetrics {
 #[test]
 fn base_is_within_a_hair_of_ei() {
     let t = totals();
-    let ei = t.cleanses + t.cleanses_self;
-    assert_eq!(ei, 898, "EI baseline moved -- recalibrate before touching parity");
+    assert_eq!(t.cleanses + t.cleanses_self, 1013, "EI 3.32+ baseline moved -- recalibrate");
+    let ei = t.cleanses + t.cleanses_self - EI_332_MINION_DELTA;
+    assert_eq!(ei, 898, "EI player-to-player baseline moved -- recalibrate before touching parity");
     assert_eq!(t.cleanses_arcdps, 900);
     let drift = (t.cleanses_arcdps as f64 / ei as f64 - 1.0).abs();
     assert!(drift < 0.01, "base drifted {drift:.4} from EI; expected well under 1%");
@@ -59,11 +73,13 @@ fn base_is_within_a_hair_of_ei() {
 
 /// The "vs npcs" bucket -- squad players cleansing their own pets -- is what
 /// the field reports of a +3.3%/+4.1% arcdps-over-AxiBridge gap were seeing.
-/// It reproduces here at +5.4%, the right size and the right sign.
+/// It reproduces here at +5.4%, the right size and the right sign, against
+/// the pre-3.32 EI number those reports compared with. (With EI 3.32+'s
+/// minion credit AxiBridge now reads ABOVE that meter setting instead.)
 #[test]
 fn vs_npcs_bucket_reproduces_the_reported_field_gap() {
     let t = totals();
-    let ei = t.cleanses + t.cleanses_self;
+    let ei = t.cleanses + t.cleanses_self - EI_332_MINION_DELTA;
     assert_eq!(t.cleanses_arcdps_on_minion, 46);
     let with_pets = t.cleanses_arcdps + t.cleanses_arcdps_on_minion;
     let gap = (with_pets as f64 / ei as f64 - 1.0) * 100.0;
@@ -71,14 +87,16 @@ fn vs_npcs_bucket_reproduces_the_reported_field_gap() {
 }
 
 /// Cross-check against the independently-derived
-/// [`SupportMetrics::cleanses_minions`], which counts the same population
-/// (conditions cleansed off a squad member's pet) by an entirely different
-/// route -- EI's `real_players` set plus a master lookup, rather than the
-/// row's `src_master_instid`. Two implementations, one number.
+/// [`SupportMetrics::cleanses_minions`] (conditions cleansed off a squad
+/// member's pet, via EI's `real_players` set plus a master lookup rather
+/// than the row's `src_master_instid`). The arcdps bucket counts a PLAYER
+/// cleansing a pet; since EI 3.32+ a pet's own cleanse is its master's, so
+/// the EI-side counter also takes pet-on-pet cleanses: 46 + 45.
 #[test]
 fn on_minion_bucket_agrees_with_the_ei_side_minion_counter() {
     let t = totals();
-    assert_eq!(t.cleanses_arcdps_on_minion, t.cleanses_minions);
+    assert_eq!(t.cleanses_arcdps_on_minion, 46);
+    assert_eq!(t.cleanses_minions, 91, "46 player-on-pet plus 45 pet-on-pet");
 }
 
 /// The "from npcs" bucket -- cleanses performed BY pets, which EI drops

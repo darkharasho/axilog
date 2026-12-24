@@ -33,7 +33,8 @@ const CLI_BIN = join(REPO_ROOT, 'target', 'debug', 'axilog')
 // pins the exact value the M5 Task 2 brief calls out, independent of the
 // Rust-side calibration tests' own tolerance windows.
 const EXPECTED_SQUAD_DAMAGE_TOTAL = 2138414
-const EXPECTED_SUPPORT_SUMS = { cleanses: 801, cleanses_self: 97, strips: 437, resurrects: 6 }
+// 801 / 97 before EI 3.32+ credited minion cleanses to their owner.
+const EXPECTED_SUPPORT_SUMS = { cleanses: 904, cleanses_self: 109, strips: 437, resurrects: 6 }
 // `Anon132.5884`'s Quickness (a duration-type boon, id 1187) presence_pct,
 // read from the golden EI JSON's `players[].boons["1187"].uptime` (for a
 // duration boon, EI's `uptime` field IS the presence percentage -- see
@@ -65,7 +66,7 @@ function sumBy(arr, fn) {
 // non-squad friendly players -- 41 on this fixture, which is also what
 // the golden EI export's `players.length` and `parseFileEi` report. The
 // two roles have to stay split here: the squad alone accounts for all
-// 2,138,414 damage but only 776 of the 801 cleanses.
+// 2,138,414 damage but only 879 of the 904 cleanses.
 const PLAYER_ROLES = new Set(['squad', 'friendly_player'])
 
 function players(report) {

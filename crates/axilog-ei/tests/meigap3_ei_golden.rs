@@ -646,7 +646,7 @@ fn ei_json_support_boon_strips_time_reconstructs_the_reference() {
         .iter()
         .flat_map(|p| p.agent_addrs.iter().map(move |&a| (a, p.agent_addr)))
         .collect();
-    let detail = axilog_core::analysis::support::outgoing_boon_strips(&raw, &enemies, &addr_to_rep);
+    let detail = axilog_core::analysis::support::outgoing_boon_strips(&raw, &enemies, &addr_to_rep, &axilog_core::analysis::damage::InstidRegistry::build(&raw));
 
     // GW2EI's `LogData.LogDuration`, in ms -- the same whole-log span this
     // project's `Encounter::duration_ms` carries.
