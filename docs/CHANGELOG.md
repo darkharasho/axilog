@@ -14,6 +14,20 @@ output, all suites passing).
      heading and fails the Release job (AFTER npm publish) if it finds none. Work in
      progress may sit under `## Unreleased`, but that heading MUST become
      `## vX.Y.Z — YYYY-MM-DD` before the tag is pushed. -->
+## v1.29.0 — 2026-12-28
+
+### Fixed
+- **Sigil hits are no longer mixed up with the skill they are named after.**
+  A Sigil of Fire proc is logged as `Flame Blast`, the same name as the
+  engineer's flamethrower skill, so anything merging rows by name filed the
+  whole squad's sigil hits under the engineer skill whenever one was in the
+  fight. Sigil procs now carry a `variant_label` in `catalogs.skills`
+  (`Sigil of Fire`, `Air`, `Geomancy`, `Hydromancy`, `Renewal`, `Water`,
+  `Mischief`), without the sigil's tier. A name that already spelled the
+  sigil out in brackets drops the brackets, so it is not shown twice.
+  `RESULTS_VERSION` is 9: stored `.axlog` results from earlier versions are
+  re-analyzed.
+
 ## v1.28.0 — 2026-12-23
 
 ### Changed

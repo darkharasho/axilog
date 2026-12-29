@@ -1086,7 +1086,8 @@ class SkillEntry(_SkillEntryRequired, total=False):
     `variant_label` is a readable label telling apart skill ids that share
     a `name`; render as `f"{name} ({variant_label})"`. "Adrenaline 3" for a
     warrior burst tier, "Primal Burst" for a Berserker primal burst, "Fire"
-    for an elementalist attunement variant. From a curated table, set in
+    for an elementalist attunement variant, "Sigil of Fire" for a sigil proc
+    that shares a profession skill's name. From a curated table, set in
     every report for the ids it covers, never a raw id. Same-name ids
     without a label should be merged on `(name, variant_label)`."""
 
