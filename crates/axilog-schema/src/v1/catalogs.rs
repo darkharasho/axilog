@@ -75,7 +75,7 @@ pub struct SkillEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub control_kind: Option<String>,
     /// A readable label telling this id apart from other ids with the same
-    /// `name` -- `Adrenaline 2`, `Primal Burst`, `Fire`. A consumer renders
+    /// `name` -- `Adrenaline 2`, `Primal Burst`, `Fire`, `Sigil of Fire`. A consumer renders
     /// `"{name} ({variant_label})"` verbatim.
     ///
     /// MVAR. ArenaNet's own `/v2/skills` returns identical names AND
@@ -234,6 +234,18 @@ fn resolve_icon(id: u32) -> Option<String> {
         .or_else(|| axilog_core::analysis::buff_icons::icon(id).map(str::to_owned))
 }
 
+/// `name` without a trailing `(...)` that already spells out `label`.
+///
+/// GW2EI's override names carry the variant inside the name (`Flame Blast
+/// (Minor/Major/Superior Sigil of Fire)`), and an id the log never named
+/// falls back to them. Left alone it would render the variant twice.
+fn without_label(name: String, label: Option<&str>) -> String {
+    match (label, name.strip_suffix(')').and_then(|n| n.rsplit_once(" ("))) {
+        (Some(label), Some((base, suffix))) if suffix.ends_with(label) => base.to_owned(),
+        _ => name,
+    }
+}
+
 impl CatalogBuilder {
     pub fn reference_skill(&mut self, id: u32) {
         self.skills.insert(id);
@@ -268,6 +280,7 @@ impl CatalogBuilder {
             .map(|id| {
                 let entry =
                     metrics.skill_map.get(&id).or_else(|| metrics.enemy_skill_map.get(&id));
+                let label = axilog_core::analysis::skill_variants::label(id);
                 (
                     id,
                     SkillEntry {
@@ -281,12 +294,15 @@ impl CatalogBuilder {
                         // already resolved; anything else goes through the
                         // full chain from its first rung, the log's own
                         // table, which is the rung this site used to lack.
-                        name: entry.map(|e| e.name.clone()).unwrap_or_else(|| {
-                            axilog_core::analysis::skill_map::resolve_name(
-                                id,
-                                metrics.log_skill_names.get(&id).map(String::as_str),
-                            )
-                        }),
+                        name: without_label(
+                            entry.map(|e| e.name.clone()).unwrap_or_else(|| {
+                                axilog_core::analysis::skill_map::resolve_name(
+                                    id,
+                                    metrics.log_skill_names.get(&id).map(String::as_str),
+                                )
+                            }),
+                            label,
+                        ),
                         icon: resolve_icon(id),
                         // Pure functions of the id -- the SAME two the skill
                         // map itself calls, so a covered and an uncovered id
@@ -301,8 +317,7 @@ impl CatalogBuilder {
                             .map(|k| k.as_str().to_owned()),
                         // MVAR: a pure function of the id, like the two
                         // above -- no dependence on the rest of the log.
-                        variant_label: axilog_core::analysis::skill_variants::label(id)
-                            .map(str::to_owned),
+                        variant_label: label.map(str::to_owned),
                         // The log never carries this; the generated GW2 API
                         // catalog is the only source. Kept as a fallback to
                         // whatever the pipeline resolved, which is `None`
@@ -1027,6 +1042,32 @@ mod tests {
     fn a_curated_id_is_labelled_without_its_siblings() {
         let skills = finish_skills(&[14513]);
         assert_eq!(skills[&14513].variant_label.as_deref(), Some("Adrenaline 2"));
+    }
+
+    /// SilentTaz's report: a Sigil of Fire proc and the engineer's Flame
+    /// Blast in one log must stay two rows.
+    #[test]
+    fn a_sigil_proc_renders_apart_from_the_skill_it_is_named_after() {
+        let mut metrics = Metrics::default();
+        for id in [5931, 9284] {
+            metrics.log_skill_names.insert(id, "Flame Blast".to_string());
+        }
+        let mut builder = CatalogBuilder::default();
+        builder.reference_skill(5931);
+        builder.reference_skill(9284);
+        let skills = builder.finish(&metrics, None).skills;
+        assert_eq!(render(&skills[&5931]), "Flame Blast");
+        assert_eq!(render(&skills[&9284]), "Flame Blast (Sigil of Fire)");
+    }
+
+    /// A log that never named the sigil falls back to GW2EI's override
+    /// name, which already spells the sigil out. It must render the same
+    /// as in a log that did name it, not with the sigil twice.
+    #[test]
+    fn an_override_name_does_not_repeat_the_label() {
+        let skills = finish_skills(&[9284, 9433]);
+        assert_eq!(render(&skills[&9284]), "Flame Blast (Sigil of Fire)");
+        assert_eq!(render(&skills[&9433]), "Ring of Earth (Sigil of Geomancy)");
     }
 
     /// An uncurated same-name pair gets no label -- in particular not the

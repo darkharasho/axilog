@@ -239,6 +239,7 @@ not one single one:
   "skills": {
     "736": { "name": "Bleeding", "is_swap": false, "can_crit": true },
     "9284": { "name": "Flame Blast", "is_swap": false, "can_crit": false,
+              "variant_label": "Sigil of Fire",
               "is_gear_proc": true, "is_not_accurate": true, "is_instant_cast": true },
     "62813": { "name": "Deploy Jade Sphere", "is_swap": false, "can_crit": true,
                "auto_attack": false, "variant_label": "Fire",
@@ -321,8 +322,11 @@ Two properties worth knowing before consuming them:
 `variant_label` (optional) tells apart skill ids that share a `name` —
 render as `${name} (${variant_label})`. It carries the adrenaline tier of a
 warrior burst (`"Adrenaline 3"`), `"Primal Burst"` for a Berserker primal
-burst, or the attunement of an elementalist attunement variant (`"Fire"`).
-It comes only from a curated table generated from the GW2 API, and is set
+burst, the attunement of an elementalist attunement variant (`"Fire"`), or
+the sigil behind a proc that shares a profession skill's name
+(`"Sigil of Fire"` for the sigil's `Flame Blast`, which is also an engineer
+skill). It comes only from a curated table generated from the GW2 API and
+GW2EI's name overrides, and is set
 for every id that table covers whether or not a sibling id is in the same
 report, so an id's label is the same in every log.
 
