@@ -237,7 +237,9 @@ pub fn build_with_registry(
 /// classification of what IS a buff event belongs to
 /// [`events::extract_buff_events_with_registry`], not to this filter.
 pub fn squad_buff_ids(raw: &RawLog) -> BTreeSet<u32> {
-    raw.events.iter().map(|e| e.skillid).filter(|&id| is_squad_buff(id)).collect()
+    // Classify each distinct id once: `is_squad_buff` is far too costly per event.
+    let distinct: std::collections::HashSet<u32> = raw.events.iter().map(|e| e.skillid).collect();
+    distinct.into_iter().filter(|&id| is_squad_buff(id)).collect()
 }
 
 #[cfg(test)]

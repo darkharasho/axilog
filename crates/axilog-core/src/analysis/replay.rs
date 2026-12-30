@@ -547,26 +547,38 @@ impl ActivityIntervals {
 /// call unconditionally (M11 Task 3), unlike [`build_replay`].
 pub fn build_activity_intervals(raw: &RawLog, enc: &Encounter) -> Vec<ActivityIntervals> {
     let t0 = raw.log_start_ms();
+    // One pass over the events, bucketed by player, instead of rescans per player.
+    struct Acc { start: u64, end: u64, status: Vec<(u64, u8)> }
+    let mut accs: Vec<Acc> =
+        enc.players.iter().map(|_| Acc { start: u64::MAX, end: 0, status: Vec::new() }).collect();
+    let mut by_addr: std::collections::HashMap<u64, Vec<usize>> = std::collections::HashMap::new();
+    for (i, p) in enc.players.iter().enumerate() {
+        for &a in p.agent_addrs.iter().collect::<BTreeSet<_>>() {
+            by_addr.entry(a).or_default().push(i);
+        }
+    }
+    for e in &raw.events {
+        let Some(owners) = by_addr.get(&e.src_agent) else { continue };
+        let t = e.time.saturating_sub(t0);
+        for &i in owners {
+            let a = &mut accs[i];
+            a.start = a.start.min(t);
+            a.end = a.end.max(t);
+            if is_status(e.is_statechange) {
+                a.status.push((t, e.is_statechange));
+            }
+        }
+    }
     enc.players
         .iter()
-        .map(|p| {
-            let addr_set: BTreeSet<u64> = p.agent_addrs.iter().copied().collect();
-            let agent_addr = p.agent_addrs.first().copied().unwrap_or(p.agent_addr);
-            let mut start_ms = u64::MAX;
-            let mut end_ms = 0u64;
-            for e in raw.events.iter().filter(|e| addr_set.contains(&e.src_agent)) {
-                let t = e.time.saturating_sub(t0);
-                start_ms = start_ms.min(t);
-                end_ms = end_ms.max(t);
-            }
-            if start_ms == u64::MAX {
-                start_ms = 0; // no events at all for this player -- degenerate, avoid u64::MAX leaking out
-            }
-            let (down_intervals, dead_intervals, dc_intervals) = build_intervals(raw, t0, &addr_set);
+        .zip(accs)
+        .map(|(p, a)| {
+            let (down_intervals, dead_intervals, dc_intervals) = intervals_from_status(a.status, a.end);
             ActivityIntervals {
-                agent_addr,
-                start_ms,
-                end_ms,
+                agent_addr: p.agent_addrs.first().copied().unwrap_or(p.agent_addr),
+                // no events at all for this player -- degenerate, avoid u64::MAX leaking out
+                start_ms: if a.start == u64::MAX { 0 } else { a.start },
+                end_ms: a.end,
                 down_intervals,
                 dead_intervals,
                 dc_intervals,
@@ -599,27 +611,38 @@ fn build_intervals(
     t0: u64,
     addr_set: &BTreeSet<u64>,
 ) -> (Vec<Interval>, Vec<Interval>, Vec<Interval>) {
+    // This agent's last event of ANY kind (GW2EI's `LastAware`): the close
+    // for a death still open when the log ends (follow-up 22).
+    let mut last_aware = 0u64;
+    let events: Vec<(u64, u8)> = raw
+        .events
+        .iter()
+        .filter(|e| addr_set.contains(&e.src_agent))
+        .inspect(|e| last_aware = last_aware.max(e.time.saturating_sub(t0)))
+        .filter(|e| is_status(e.is_statechange))
+        .map(|e| (e.time.saturating_sub(t0), e.is_statechange))
+        .collect();
+    intervals_from_status(events, last_aware)
+}
+
+fn is_status(statechange: u8) -> bool {
+    matches!(
+        statechange,
+        sc::CHANGE_DOWN | sc::CHANGE_DEAD | sc::CHANGE_UP | sc::SPAWN | sc::DESPAWN
+    )
+}
+
+/// The interval state machine behind [`build_intervals`], over one agent's status rows in
+/// event order. `last_aware` is that agent's last event of any kind.
+fn intervals_from_status(
+    mut events: Vec<(u64, u8)>,
+    last_aware: u64,
+) -> (Vec<Interval>, Vec<Interval>, Vec<Interval>) {
     #[derive(Clone, Copy, PartialEq)]
     enum Kind {
         Down,
         Dead,
     }
-    // This agent's last event of ANY kind (GW2EI's `LastAware`): the close
-    // for a death still open when the log ends (follow-up 22).
-    let mut last_aware = 0u64;
-    let mut events: Vec<(u64, u8)> = raw
-        .events
-        .iter()
-        .filter(|e| addr_set.contains(&e.src_agent))
-        .inspect(|e| last_aware = last_aware.max(e.time.saturating_sub(t0)))
-        .filter(|e| {
-            matches!(
-                e.is_statechange,
-                sc::CHANGE_DOWN | sc::CHANGE_DEAD | sc::CHANGE_UP | sc::SPAWN | sc::DESPAWN
-            )
-        })
-        .map(|e| (e.time.saturating_sub(t0), e.is_statechange))
-        .collect();
     events.sort_by_key(|e| e.0);
 
     let mut down_intervals = Vec::new();
@@ -1042,6 +1065,44 @@ mod tests {
         assert!(down.is_empty());
         assert!(dead.is_empty());
         assert_eq!(dc, vec![Interval { start_ms: 1000, end_ms: 4000 }]);
+    }
+
+    /// The one-pass bucketing in `build_activity_intervals` must give each
+    /// player exactly what a scan of that player's own rows gives, with
+    /// interleaved, out-of-order, multi-address and event-less players.
+    #[test]
+    fn activity_intervals_match_a_per_player_scan() {
+        let raw = raw_from(vec![
+            state_event(500, 9, sc::SPAWN),
+            state_event(1000, 1, sc::CHANGE_DOWN),
+            state_event(1500, 2, sc::CHANGE_DEAD),
+            state_event(1400, 3, sc::DESPAWN),
+            state_event(2500, 1, sc::CHANGE_DEAD),
+            state_event(2000, 1, sc::CHANGE_UP),
+            state_event(4000, 3, sc::SPAWN),
+            state_event(6000, 2, sc::ENTER_COMBAT),
+        ]);
+        let mut enc = empty_enc();
+        enc.players = [vec![1, 3], vec![2], vec![77]]
+            .into_iter()
+            .map(|addrs: Vec<u64>| Player { agent_addrs: addrs.clone(), ..player(addrs[0]) })
+            .collect();
+        let t0 = raw.log_start_ms();
+        let got = build_activity_intervals(&raw, &enc);
+        assert_eq!(got.len(), 3);
+        for (p, a) in enc.players.iter().zip(&got) {
+            let addrs: BTreeSet<u64> = p.agent_addrs.iter().copied().collect();
+            let times = || {
+                raw.events.iter().filter(|e| addrs.contains(&e.src_agent)).map(|e| e.time - t0)
+            };
+            assert_eq!(a.agent_addr, p.agent_addrs[0]);
+            assert_eq!(a.start_ms, times().min().unwrap_or(0));
+            assert_eq!(a.end_ms, times().max().unwrap_or(0));
+            let (down, dead, dc) = build_intervals(&raw, t0, &addrs);
+            assert_eq!((&a.down_intervals, &a.dead_intervals, &a.dc_intervals), (&down, &dead, &dc));
+        }
+        assert!(!got[0].down_intervals.is_empty() && !got[0].dc_intervals.is_empty());
+        assert!(!got[1].dead_intervals.is_empty());
     }
 
     /// `dc` must not overlap `down` or `dead` -- a consumer intersecting

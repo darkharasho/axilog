@@ -63,7 +63,9 @@ fn zip_read(mut cur: std::io::Cursor<&[u8]>) -> Result<Vec<u8>, EvtcError> {
     match method {
         0 => Ok(data.to_vec()), // stored
         8 => {
-            let mut out = Vec::new();
+            // Declared size is untrusted: deflate cannot expand past ~1032x, so cap by that.
+            let usize_ = u32::from_le_bytes([b[22], b[23], b[24], b[25]]) as usize;
+            let mut out = Vec::with_capacity(usize_.min(csize.saturating_mul(1032)) + 1);
             flate2::read::DeflateDecoder::new(data)
                 .read_to_end(&mut out)
                 .map_err(|e| EvtcError::Container(e.to_string()))?;
