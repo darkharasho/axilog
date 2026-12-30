@@ -43,14 +43,16 @@ Elite Insights comparison.
 - Run locally: `cargo bench -p axilog-cli --bench pipeline`.
 - Build-only smoke (rot check, no timing): `cargo bench -p axilog-cli --no-run`.
 
-Four benchmark functions run per log arm:
+The main benchmark functions per log arm:
 
 | Benchmark | What it measures |
 |---|---|
 | `decode_raw` | `axilog_core::evtc::decode_raw(&bytes)` — zip inflate (for `.zevtc`) + header/agent/skill/event decode |
 | `model::resolve` | `axilog_core::model::resolve(&raw)` — agent resolution into the `Encounter` domain model |
 | `analysis::analyze` | `axilog_core::analysis::analyze(&enc, &raw)` — the full metrics pass (damage/downs/CC/buffs/support/healing/contribution/skill-damage/timeseries/hit-stats/defenses/rotation/skill-map) |
-| `full_pipeline` | decode → resolve → analyze → `axilog_schema::build_report(..., None, None, false, false, false)` — the always-on path (no `--replay`/`--missiles`/`--skill-damage`/`--timeseries`/`--rotation` opt-in blocks), i.e. what a plain `axilog parse` with no flags does per invocation |
+| `full_pipeline` | decode → resolve → analyze → `axilog_schema::build_report(..., None, None, false, false, false)` — the always-on path (no `--replay`/`--missiles`/`--skill-damage`/`--timeseries`/`--rotation` opt-in blocks), the stages above end to end. It does **not** include the passes `axilog_api::analyze_bytes` always runs after `analyze` |
+| `replay::build_activity_intervals`, `squad_buffs::build` | Two of those always-on passes, timed alone |
+| `parse_report_v1 (no flags)` | `axilog_api::parse_report_v1` with default options -- the real entry point behind `axilog parse` and both SDKs |
 
 Each stage benchmark measures **only its own stage's cost** — upstream
 stages (e.g. `raw`/`enc` feeding `model::resolve`/`analysis::analyze`) are
@@ -1485,3 +1487,26 @@ before, 1,300,317 bytes.
 - The writer emits every `EVNT` column as tag 14 and stores `EVNT` with codec
   0. Readers still decode the earlier layout (plain columns in a zstd
   section). No existing tag or column name changed meaning.
+
+## Always-on passes outside `full_pipeline` (2026-12-29)
+
+`full_pipeline` stops at `build_report`, but every parse also runs the activity, replay-extras,
+squad-buff and focus passes. On a 1,762,635-event WvW log those took more time than everything
+the harness measured. What changed:
+
+| Change | Before | After |
+|---|---|---|
+| `build_activity_intervals`: one pass bucketed by player, not a rescan per player | 654 ms | 20 ms |
+| `squad_buff_ids`: classify each distinct id once, not every event | 234 ms (whole pass) | 59 ms |
+| `flate2` on `zlib-rs` instead of `miniz_oxide`, output buffer sized up front, fat LTO + one codegen unit | - | - |
+
+Whole process, `axilog parse --format table`, best of 8 (large) and 15 (fixture) alternating runs,
+Ryzen 9 7900X3D with a game running:
+
+| Log | `main` (1.29.0) | This change |
+|---|---|---|
+| 1,762,635 events | 1,663 ms | **774 ms** |
+| Fixture, 120,435 events | 87.8 ms | **54.3 ms** |
+
+Output was byte-identical to `main` for json, json `--all`, ei-json `--all`, csv and html `--all`
+over the fixtures and two real logs. The `parse_report_v1` benchmark now covers the full path.

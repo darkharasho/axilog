@@ -105,6 +105,32 @@ fn bench_pipeline(c: &mut Criterion, group_name: &str, bytes: &[u8], sample_size
         });
     });
 
+    // Passes every parse runs after `analyze` with no flags set. They live
+    // outside `full_pipeline`, so time the two that scale worst on their own.
+    group.bench_function("replay::build_activity_intervals", |b| {
+        b.iter(|| {
+            black_box(axilog_core::analysis::replay::build_activity_intervals(
+                black_box(&raw),
+                black_box(&enc),
+            ))
+        });
+    });
+
+    group.bench_function("squad_buffs::build", |b| {
+        b.iter(|| {
+            black_box(axilog_core::analysis::squad_buffs::build(black_box(&raw), black_box(&enc)))
+        });
+    });
+
+    // The whole shared entry point (`axilog parse` and both SDKs), so a slow
+    // always-on pass cannot hide from the harness again.
+    group.bench_function("parse_report_v1 (no flags)", |b| {
+        b.iter(|| {
+            let opts = axilog_api::ParseOpts::default();
+            black_box(axilog_api::parse_report_v1(black_box(bytes), &opts, None).expect("parse"))
+        });
+    });
+
     group.bench_function("full_pipeline (decode+resolve+analyze+build_report)", |b| {
         b.iter(|| {
             let raw = axilog_core::evtc::decode_raw(black_box(bytes)).expect("decode_raw");
